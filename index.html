@@ -332,6 +332,12 @@
           <button class="btn primary" id="check-answer" type="submit">Kiểm tra</button>
         </div>
       </form>
+      <div id="known-word-actions" hidden>
+        <div class="actions">
+          <button class="btn" type="button" id="mark-known" aria-describedby="known-word-help">Đã biết từ này <span class="shortcut">Space × 2</span></button>
+        </div>
+        <p class="small muted" id="known-word-help">Vào LV1, ôn sau 2 giờ. Nhấn Space hai lần nhanh để bỏ qua từ đã biết.</p>
+      </div>
       <div class="feedback" id="feedback" role="status" hidden>
         <p id="feedback-text"></p>
         <p class="ipa" id="feedback-ipa" lang="en" hidden></p>
@@ -490,6 +496,8 @@
     const listeningReveals = new Set();
     const lessonDelays = new Map();
     let lessonStartingLevels = [];
+    const knownWords = new Set();
+    let pendingKnownSpace = null;
     const masteryDialog = byId('mastery-dialog');
     const masteryDeferred = new Set();
     let masteryWord = null;
@@ -1015,7 +1023,8 @@
     }
 
     function renderProgress() {
-      const base = lessonWordCount * (stages.length - 1 + readingRounds.length - Number(reviewing));
+      const base = lessonWordCount * (stages.length - 1 + readingRounds.length - Number(reviewing)) -
+        knownWords.size * (readingRounds.length + 2);
       const total = base + practiceNeeded.size * (readingRounds.length + 2);
       byId('progress').max = total;
       byId('progress').value = completed;
@@ -1047,6 +1056,7 @@
 
     function completeQuestion() {
       answered = true;
+      byId('known-word-actions').hidden = true;
       completed++;
       renderProgress();
       renderPhaseRemaining();
@@ -1119,6 +1129,13 @@
     }
 
     function beginPhase(nextPhase) {
+      if (phase === 'learn' && nextPhase === 'read' && !reviewing && !practicing) {
+        words = words.filter((entry) => !knownWords.has(entry.word));
+        if (!words.length) {
+          finishLesson();
+          return;
+        }
+      }
       phase = nextPhase;
       index = 0;
       setStage();
@@ -1175,11 +1192,13 @@
 
     function renderQuestion() {
       stopPronunciation();
+      pendingKnownSpace = null;
       const learning = phase === 'learn';
       const listening = phase === 'listen';
       const reading = phase === 'read';
       const entry = words[index];
       answered = false;
+      byId('known-word-actions').hidden = !learning || reviewing || practicing;
       hintCount = 0;
       assessment.dataset.reason = '';
       byId('assess-keep').hidden = true;
@@ -1558,6 +1577,72 @@
 
     next.addEventListener('click', advanceQuestion);
 
+    function canMarkKnown() {
+      return phase === 'learn' && !reviewing && !practicing && !answered && !lesson.hidden &&
+        !byId('exercise').hidden && !document.querySelector('main').inert &&
+        !document.querySelector('dialog[open]') && words[index] &&
+        !records[words[index].word]?.level;
+    }
+
+    function markKnownWord() {
+      if (!canMarkKnown()) return;
+      const entry = words[index];
+      pendingKnownSpace = null;
+      stopPronunciation();
+      knownWords.add(entry.word);
+      practiceNeeded.delete(entry.word);
+      mistakes.delete(entry.word);
+      spellingTypos.delete(entry.word);
+      deferredAdjustments.delete(entry.word);
+      listeningReveals.delete(entry.word);
+      scheduleReview(entry, 1);
+      // This shortcut promises two hours from the classification itself.
+      lessonDelays.delete(entry.word);
+      completeQuestion();
+      advanceQuestion();
+    }
+
+    byId('mark-known').addEventListener('click', markKnownWord);
+    document.addEventListener('keydown', (event) => {
+      if ((event.code !== 'Space' && event.key !== ' ') || event.repeat || event.isComposing ||
+          event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || !canMarkKnown() ||
+          event.target.closest('#settings') ||
+          (event.target !== answer && event.target.closest('input, textarea, select, [contenteditable]'))) {
+        pendingKnownSpace = null;
+        return;
+      }
+      const now = performance.now();
+      const entry = words[index];
+      if (pendingKnownSpace?.word === entry.word && pendingKnownSpace.target === event.target &&
+          now - pendingKnownSpace.time <= 400) {
+        event.preventDefault();
+        markKnownWord();
+      } else {
+        // A single space retains its normal behavior when typing a phrase.
+        pendingKnownSpace = { word: entry.word, target: event.target, time: now };
+      }
+    });
+    document.addEventListener('pointerdown', () => { pendingKnownSpace = null; });
+
+    function finishLesson() {
+      pendingKnownSpace = null;
+      byId('exercise').hidden = true;
+      byId('summary').hidden = false;
+      byId('stage-write').removeAttribute('aria-current');
+      byId('summary-copy').textContent = 'Đã cập nhật lịch ôn cho ' + lessonWordCount + ' từ.' +
+        (practicing ? ' Đã luyện thêm ' + words.length + ' từ.' : '');
+      renderLevelOutcomes();
+      const testedCount = lessonWordCount - knownWords.size;
+      byId('listen-score').textContent = !testedCount ? 'Không cần' : listenedCount ? listenScore + '/' + listenedCount : 'Bỏ qua';
+      byId('read-score').textContent = testedCount ? readScore + '/' + (testedCount * readingRounds.length) : 'Không cần';
+      byId('write-score').textContent = testedCount ? writeScore + '/' + testedCount : 'Không cần';
+      renderProgress();
+      renderSummaryRemaining();
+      byId('summary-title').focus({ preventScroll: true });
+      byId('summary').scrollIntoView({ block: 'nearest' });
+      maybeAskMasteryPreference();
+    }
+
     function advanceQuestion() {
       if (!answered) return;
       if (phase === 'read' && index === words.length - 1 && readingRound + 1 < readingRounds.length) {
@@ -1588,19 +1673,7 @@
           beginPhase('write');
           return;
         }
-        byId('exercise').hidden = true;
-        byId('summary').hidden = false;
-        byId('stage-write').removeAttribute('aria-current');
-        byId('summary-copy').textContent = 'Đã cập nhật lịch ôn cho ' + lessonWordCount + ' từ.' +
-          (practicing ? ' Đã luyện thêm ' + words.length + ' từ.' : '');
-        renderLevelOutcomes();
-        byId('listen-score').textContent = listenedCount ? listenScore + '/' + listenedCount : 'Bỏ qua';
-        byId('read-score').textContent = readScore + '/' + (lessonWordCount * readingRounds.length);
-        byId('write-score').textContent = writeScore + '/' + lessonWordCount;
-        renderSummaryRemaining();
-        byId('summary-title').focus({ preventScroll: true });
-        byId('summary').scrollIntoView({ block: 'nearest' });
-        maybeAskMasteryPreference();
+        finishLesson();
         return;
       }
       index++;
@@ -1635,6 +1708,8 @@
       completed = 0;
       lessonWordCount = words.length;
       lessonStartingLevels = words.map((entry) => ({ entry, level: records[entry.word]?.level || 0 }));
+      knownWords.clear();
+      pendingKnownSpace = null;
       practicing = false;
       practiceWritingRound = 0;
       practiceNeeded.clear();
