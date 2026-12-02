@@ -473,6 +473,7 @@
     const playAudio = byId('play-audio');
     const speaker = window.speechSynthesis;
     let activeUtterance = null;
+    let speechStartTimer = null;
     const form = byId('writing-form');
     const answer = byId('answer');
     const next = byId('next');
@@ -1063,37 +1064,74 @@
     }
 
     function stopPronunciation() {
+      clearTimeout(speechStartTimer);
+      speechStartTimer = null;
       if (!activeUtterance) return;
       activeUtterance = null;
-      speaker.cancel();
+      speaker?.cancel();
     }
 
     function speakWord(word, callbacks = {}) {
       stopPronunciation();
-      const voices = speaker?.getVoices().filter((voice) => voice.localService && /^en(?:-|$)/i.test(voice.lang)) || [];
-      const voice = voices.find((item) => item.lang.toLowerCase() === 'en-us') || voices[0];
-      if (!voice || typeof SpeechSynthesisUtterance !== 'function') return false;
+      if (!speaker || typeof SpeechSynthesisUtterance !== 'function') return false;
+      let voices = [];
+      try { voices = speaker.getVoices().filter((voice) => /^en(?:[-_]|$)/i.test(voice.lang)); } catch {}
+      const american = (voice) => voice.lang.replace('_', '-').toLowerCase() === 'en-us';
+      const local = voices.filter((voice) => voice.localService);
+      const voice = local.find(american) || local[0] || voices.find(american) || voices[0];
 
-      const utterance = new SpeechSynthesisUtterance(word);
-      utterance.voice = voice;
-      utterance.lang = voice.lang;
-      utterance.rate = 0.85;
-      utterance.onstart = () => {
-        if (activeUtterance === utterance) callbacks.start?.();
-      };
-      utterance.onend = () => {
-        if (activeUtterance !== utterance) return;
-        activeUtterance = null;
-        callbacks.end?.();
-      };
-      utterance.onerror = () => {
-        if (activeUtterance !== utterance) return;
-        activeUtterance = null;
-        callbacks.error?.();
-      };
-      activeUtterance = utterance;
-      speaker.speak(utterance);
-      return true;
+      function speak(selected, allowFallback) {
+        const utterance = new SpeechSynthesisUtterance(word);
+        // Mobile Edge may expose no voices yet, or only network voices. Leaving
+        // voice unset lets Android select its English engine instead of refusing.
+        if (selected) utterance.voice = selected;
+        utterance.lang = selected?.lang.replace('_', '-') || 'en-US';
+        utterance.rate = 0.85;
+        utterance.onstart = () => {
+          if (activeUtterance !== utterance) return;
+          clearTimeout(speechStartTimer);
+          speechStartTimer = null;
+          callbacks.start?.();
+        };
+        utterance.onend = () => {
+          if (activeUtterance !== utterance) return;
+          clearTimeout(speechStartTimer);
+          speechStartTimer = null;
+          activeUtterance = null;
+          callbacks.end?.();
+        };
+        utterance.onerror = (event) => {
+          if (activeUtterance !== utterance) return;
+          clearTimeout(speechStartTimer);
+          speechStartTimer = null;
+          activeUtterance = null;
+          if (selected && allowFallback && ['voice-unavailable', 'language-unavailable', 'synthesis-unavailable', 'synthesis-failed', 'network'].includes(event.error)) {
+            speak(null, false);
+          } else {
+            callbacks.error?.(event.error || 'synthesis-failed');
+          }
+        };
+        activeUtterance = utterance;
+        speechStartTimer = setTimeout(() => {
+          if (activeUtterance !== utterance) return;
+          activeUtterance = null;
+          speechStartTimer = null;
+          speaker.cancel();
+          callbacks.error?.('start-timeout');
+        }, 8000);
+        try {
+          if (speaker.paused) speaker.resume();
+          speaker.speak(utterance);
+          return true;
+        } catch {
+          clearTimeout(speechStartTimer);
+          speechStartTimer = null;
+          activeUtterance = null;
+          callbacks.error?.('synthesis-failed');
+          return true;
+        }
+      }
+      return speak(voice, true);
     }
 
     function playPronunciation() {
@@ -1101,6 +1139,7 @@
       if (phase !== 'learn' && (!listening || answered)) return;
       const status = byId('audio-status');
       status.textContent = 'Đang phát âm…';
+      delete status.dataset.error;
 
       function enableAnswer() {
         if (!listening) return;
@@ -1116,15 +1155,18 @@
           enableAnswer();
           status.textContent = listening ? 'Gõ từ tiếng Anh vừa nghe. Bấm Shift để nghe lại.' : '';
         },
-        error: () => {
-          status.textContent = 'Chưa phát được âm thanh. Hãy thử lại.';
+        error: (reason) => {
+          status.dataset.error = reason;
+          status.textContent = reason === 'not-allowed'
+            ? 'Chạm nút “Nghe phát âm” để cho phép trình duyệt phát tiếng.'
+            : 'Trình duyệt chưa phát được tiếng. Chạm “Nghe phát âm” để thử lại.';
         }
       });
 
       if (!started) {
         status.textContent = listening
-          ? 'Trình duyệt chưa có giọng tiếng Anh ngoại tuyến. Bạn có thể bỏ qua phần Nghe.'
-          : 'Trình duyệt chưa có giọng tiếng Anh ngoại tuyến.';
+          ? 'Trình duyệt này chưa hỗ trợ phát âm cho trang web. Bạn có thể bỏ qua phần Nghe.'
+          : 'Trình duyệt này chưa hỗ trợ phát âm cho trang web.';
       }
     }
 
@@ -1753,7 +1795,7 @@
     });
     byId('import-form').addEventListener('submit', saveImport);
 
-    speaker?.getVoices();
+    try { speaker?.getVoices(); } catch {}
     applyTheme(loadValue(themeKey) === 'dark' ? 'dark' : 'light');
     const syncDialog = byId('cloud-panel');
     byId('open-sync').addEventListener('click', () => {
