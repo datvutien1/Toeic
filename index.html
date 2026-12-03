@@ -198,6 +198,8 @@
       #summary .score strong { display: block; margin-left: 0; }
     }
     .shortcut { font-size: .75rem; opacity: .9; margin-left: 7px; }
+    #typed-comparison { color: var(--wrong); font-weight: 650; }
+    #correct-comparison { color: var(--green); }
   </style>
 </head>
 <body>
@@ -340,6 +342,7 @@
       </div>
       <div class="feedback" id="feedback" role="status" hidden>
         <p id="feedback-text"></p>
+        <p id="answer-comparison" hidden>Bạn đã gõ: <span id="typed-comparison" lang="en"></span><br>Đáp án: <strong id="correct-comparison" lang="en"></strong></p>
         <p class="ipa" id="feedback-ipa" lang="en" hidden></p>
         <p class="small" id="feedback-example" lang="en" hidden></p>
       </div>
@@ -474,6 +477,8 @@
     const speaker = window.speechSynthesis;
     let activeUtterance = null;
     let speechStartTimer = null;
+    let pendingReadingAdvance = false;
+    let readingAdvanceTimer = null;
     const form = byId('writing-form');
     const answer = byId('answer');
     const next = byId('next');
@@ -491,8 +496,12 @@
     const spellingTypos = new Map();
     const deferredAdjustments = new Map();
     const practiceNeeded = new Set();
+    const intensivePractice = new Set();
     let practicing = false;
     let practiceWritingRound = 0;
+    let practiceWordCount = 0;
+    let typingErrors = 0;
+    let newWordAnswerShown = false;
     let lessonWordCount = 0;
     const listeningReveals = new Set();
     const lessonDelays = new Map();
@@ -1026,7 +1035,7 @@
     function renderProgress() {
       const base = lessonWordCount * (stages.length - 1 + readingRounds.length - Number(reviewing)) -
         knownWords.size * (readingRounds.length + 2);
-      const total = base + practiceNeeded.size * (readingRounds.length + 2);
+      const total = base + practiceNeeded.size * (readingRounds.length + 2) + intensivePractice.size;
       byId('progress').max = total;
       byId('progress').value = completed;
       byId('progress-count').textContent = completed + '/' + total + ' mục';
@@ -1041,6 +1050,7 @@
     }
 
     function showFeedback(message, tone, example = '', ipa = '') {
+      byId('answer-comparison').hidden = true;
       byId('feedback-ipa').textContent = ipa;
       byId('feedback-ipa').hidden = !ipa;
       byId('feedback-text').textContent = message;
@@ -1064,11 +1074,24 @@
     }
 
     function stopPronunciation() {
+      pendingReadingAdvance = false;
+      clearTimeout(readingAdvanceTimer);
+      readingAdvanceTimer = null;
+      next.disabled = false;
       clearTimeout(speechStartTimer);
       speechStartTimer = null;
       if (!activeUtterance) return;
       activeUtterance = null;
       speaker?.cancel();
+    }
+
+    function continueAfterReadingSpeech() {
+      if (!pendingReadingAdvance) return;
+      pendingReadingAdvance = false;
+      clearTimeout(readingAdvanceTimer);
+      readingAdvanceTimer = null;
+      next.disabled = false;
+      if (phase === 'read' && answered && !lesson.hidden && !byId('exercise').hidden) advanceQuestion();
     }
 
     function speakWord(word, callbacks = {}) {
@@ -1099,6 +1122,7 @@
           speechStartTimer = null;
           activeUtterance = null;
           callbacks.end?.();
+          continueAfterReadingSpeech();
         };
         utterance.onerror = (event) => {
           if (activeUtterance !== utterance) return;
@@ -1109,6 +1133,7 @@
             speak(null, false);
           } else {
             callbacks.error?.(event.error || 'synthesis-failed');
+            continueAfterReadingSpeech();
           }
         };
         activeUtterance = utterance;
@@ -1118,6 +1143,7 @@
           speechStartTimer = null;
           speaker.cancel();
           callbacks.error?.('start-timeout');
+          continueAfterReadingSpeech();
         }, 8000);
         try {
           if (speaker.paused) speaker.resume();
@@ -1128,6 +1154,7 @@
           speechStartTimer = null;
           activeUtterance = null;
           callbacks.error?.('synthesis-failed');
+          continueAfterReadingSpeech();
           return true;
         }
       }
@@ -1240,6 +1267,8 @@
       const reading = phase === 'read';
       const entry = words[index];
       answered = false;
+      typingErrors = 0;
+      newWordAnswerShown = false;
       byId('known-word-actions').hidden = !learning || reviewing || practicing;
       hintCount = 0;
       assessment.dataset.reason = '';
@@ -1248,7 +1277,8 @@
       const round = reading ? readingRounds[readingRound] : null;
       const titles = { learn: 'Gõ theo từ mẫu', listen: 'Nghe và gõ từ', write: 'Viết từ tiếng Anh' };
       const title = round ? 'Đọc ' + (readingRound + 1) + '/' + readingRounds.length + ' · ' + round.direction : titles[phase];
-      exerciseTitle.textContent = practicing ? 'Luyện thêm · ' + (reading ? title : 'Viết ' + (practiceWritingRound + 1) + '/2') : title;
+      const writingTarget = !reviewing && intensivePractice.has(entry.word) ? 3 : 2;
+      exerciseTitle.textContent = practicing ? 'Luyện thêm · ' + (reading ? title : 'Viết ' + (practiceWritingRound + 1) + '/' + writingTarget) : title;
       byId('question-number').textContent = (learning ? 'Từ ' : 'Câu ') + (index + 1) + '/' + words.length;
       byId('prompt').dataset.phase = phase;
       const promptLabel = phase === 'write' ? 'Nghĩa tiếng Việt' : 'Từ tiếng Anh';
@@ -1289,6 +1319,7 @@
       if (nextReadingRound) lastLabels.read = 'Sang phần ' + nextReadingRound.direction;
       else if (practicing) lastLabels.read = 'Sang phần Viết';
       if (practicing && practiceWritingRound === 0) lastLabels.write = 'Sang lượt Viết thứ hai';
+      if (practicing && practiceWritingRound === 1 && intensivePractice.size) lastLabels.write = 'Sang lượt Viết thứ ba';
       if (!practicing && practiceNeeded.size) lastLabels.write = 'Luyện thêm';
       next.textContent = ((last && lastLabels[phase]) || nextLabel) + ' →';
       if (reading) renderChoices(entry);
@@ -1463,6 +1494,10 @@
     }
 
     function checkWriting(entry) {
+      if (!reviewing) {
+        finishWriting(!newWordAnswerShown, 1);
+        return;
+      }
       const errors = mistakes.get(entry.word) || 0;
       const helpUsed = errors + hintCount;
       const highLevel = isHighLevel(entry);
@@ -1524,9 +1559,22 @@
         answer.reportValidity();
       } else if (guess === wordKey(entry.word)) {
         if (phase === 'write' && !practicing) checkWriting(entry);
-        else finishWriting(true);
+        else finishWriting(reviewing || !newWordAnswerShown);
       } else {
         markForPractice(entry);
+        typingErrors++;
+        if (!reviewing && typingErrors >= 2) {
+          intensivePractice.add(entry.word);
+          renderProgress();
+          newWordAnswerShown = true;
+          showFeedback('Đáp án là ' + entry.word + '. Hãy đối chiếu với câu bạn gõ rồi gõ lại đúng. Từ này sẽ được luyện thêm 2 lượt Đọc và 3 lượt Viết.', 'retry', entry.example, entry.ipa);
+          byId('typed-comparison').textContent = answer.value;
+          byId('correct-comparison').textContent = entry.word;
+          byId('answer-comparison').hidden = false;
+          answer.focus();
+          answer.select();
+          return;
+        }
         const isTypo = !practicing && spellingSimilarity(guess, wordKey(entry.word)) > 0.6;
         if (isTypo) {
           spellingTypos.set(entry.word, (spellingTypos.get(entry.word) || 0) + 1);
@@ -1633,6 +1681,7 @@
       stopPronunciation();
       knownWords.add(entry.word);
       practiceNeeded.delete(entry.word);
+      intensivePractice.delete(entry.word);
       mistakes.delete(entry.word);
       spellingTypos.delete(entry.word);
       deferredAdjustments.delete(entry.word);
@@ -1672,7 +1721,7 @@
       byId('summary').hidden = false;
       byId('stage-write').removeAttribute('aria-current');
       byId('summary-copy').textContent = 'Đã cập nhật lịch ôn cho ' + lessonWordCount + ' từ.' +
-        (practicing ? ' Đã luyện thêm ' + words.length + ' từ.' : '');
+        (practicing ? ' Đã luyện thêm ' + practiceWordCount + ' từ.' : '');
       renderLevelOutcomes();
       const testedCount = lessonWordCount - knownWords.size;
       byId('listen-score').textContent = !testedCount ? 'Không cần' : listenedCount ? listenScore + '/' + listenedCount : 'Bỏ qua';
@@ -1687,6 +1736,17 @@
 
     function advanceQuestion() {
       if (!answered) return;
+      if (phase === 'read' && activeUtterance) {
+        if (pendingReadingAdvance) return;
+        pendingReadingAdvance = true;
+        next.disabled = true;
+        readingAdvanceTimer = setTimeout(() => {
+          if (!pendingReadingAdvance) return;
+          stopPronunciation();
+          if (phase === 'read' && answered && !lesson.hidden) advanceQuestion();
+        }, 12000);
+        return;
+      }
       if (phase === 'read' && index === words.length - 1 && readingRound + 1 < readingRounds.length) {
         readingRound++;
         beginPhase('read');
@@ -1704,9 +1764,12 @@
         if (!practicing && practiceNeeded.size) {
           practicing = true;
           words = words.filter((entry) => practiceNeeded.has(entry.word));
+          practiceWordCount = words.length;
           readingRound = 0;
           byId('lesson-title').textContent = 'Luyện thêm ' + words.length + ' từ';
-          byId('lesson-intro').textContent = 'Đọc hai chiều, sau đó viết mỗi từ hai lần.';
+          byId('lesson-intro').textContent = intensivePractice.size
+            ? 'Đọc hai chiều, viết mỗi từ hai lần; từ đã cần xem đáp án tự động được viết thêm lần thứ ba.'
+            : 'Đọc hai chiều, sau đó viết mỗi từ hai lần.';
           beginPhase('read');
           return;
         }
@@ -1714,6 +1777,15 @@
           practiceWritingRound++;
           beginPhase('write');
           return;
+        }
+        if (practicing && practiceWritingRound === 1 && intensivePractice.size) {
+          const extra = words.filter((entry) => intensivePractice.has(entry.word));
+          if (extra.length) {
+            words = extra;
+            practiceWritingRound++;
+            beginPhase('write');
+            return;
+          }
         }
         finishLesson();
         return;
@@ -1754,7 +1826,9 @@
       pendingKnownSpace = null;
       practicing = false;
       practiceWritingRound = 0;
+      practiceWordCount = 0;
       practiceNeeded.clear();
+      intensivePractice.clear();
       mistakes.clear();
       spellingTypos.clear();
       deferredAdjustments.clear();
