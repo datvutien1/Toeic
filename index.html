@@ -79,8 +79,7 @@
     .chart-plot { display: flex; flex-direction: column; justify-content: end; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); }
     .chart-bar { width: min(75%, 52px); border-radius: 6px 6px 0 0; }
     .session-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 15px; }
-    .stages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; padding: 0; margin: 0 0 13px; list-style: none; }
-    .stages.review { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 9px; padding: 0; margin: 0 0 13px; list-style: none; }
     .stage { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--white); color: var(--muted); }
     .stage[aria-current="step"] { background: var(--mint); border-color: var(--green); color: var(--ink); }
     .stage strong, .stage small { display: block; }
@@ -94,6 +93,7 @@
     .prompt { display: grid; place-items: center; gap: 8px; min-height: 120px; margin: 13px 0 15px; padding: 14px; border-radius: 12px; background: var(--mint); text-align: center; }
     .prompt[data-phase="write"] { background: var(--amber); }
     .term { font: 500 clamp(2rem, 7vw, 3.1rem)/1.08 Georgia, serif; overflow-wrap: anywhere; }
+    .prompt[data-phase="cloze"] .term { font-size: clamp(1.2rem, 3vw, 1.8rem); line-height: 1.5; }
     .model-meaning { margin: 0; padding: 5px 13px; border-radius: 8px; background: var(--white); color: var(--ink); font-size: clamp(1.15rem, 3.5vw, 1.55rem); line-height: 1.35; font-weight: 750; text-align: center; overflow-wrap: anywhere; }
     .choices, .scores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
     .choice { display: flex; align-items: center; gap: 9px; text-align: left; overflow-wrap: anywhere; }
@@ -115,7 +115,7 @@
     .transition { margin: 0 0 12px; font-size: .9rem; }
     .score { padding: 14px; border-radius: 10px; background: var(--mint); }
     .score strong { display: block; margin-top: 4px; font-size: 1.5rem; }
-    .scores { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .scores { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
     .audio-controls { display: flex; flex-direction: column; align-items: center; gap: 6px; }
     .audio-controls p { margin: 0; text-align: center; }
     .listen-actions { margin-bottom: 12px; }
@@ -138,7 +138,7 @@
       main { padding-block: 24px; }
       .panel { padding: 15px; }
       .choices { grid-template-columns: 1fr; }
-      .stages:not(.review) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .prompt { min-height: 104px; }
     }
 
@@ -291,6 +291,7 @@
       <li class="stage" id="stage-read"><strong>2. Đọc</strong><small>Anh → Việt và Việt → Anh</small></li>
       <li class="stage" id="stage-listen"><strong>3. Nghe</strong><small>Gõ từ nghe được</small></li>
       <li class="stage" id="stage-write"><strong>4. Viết</strong><small>Gõ từ theo nghĩa</small></li>
+      <li class="stage" id="stage-cloze"><strong>5. Điền từ</strong><small>Hoàn thành câu ví dụ</small></li>
     </ol>
     <div class="progress-caption muted small">
       <span id="progress-label">Tiến độ buổi học</span>
@@ -309,6 +310,7 @@
         <span class="muted small" id="question-number"></span>
       </div>
       <p class="muted small" id="phase-remaining"></p>
+      <p class="muted small" id="cloze-help" hidden></p>
       <div class="prompt" id="prompt">
         <p class="eyebrow" id="prompt-label"></p>
         <div class="term" id="term"></div>
@@ -369,6 +371,7 @@
         <div class="score">Nghe đúng<strong id="listen-score"></strong></div>
         <div class="score">Đọc đúng<strong id="read-score"></strong></div>
         <div class="score">Viết đúng<strong id="write-score"></strong></div>
+        <div class="score" id="cloze-score-card" hidden>Điền đúng<strong id="cloze-score"></strong></div>
       </div>
       <div id="level-outcomes" aria-label="Kết quả cấp độ từng từ"></div>
       <div class="actions">
@@ -466,7 +469,7 @@
     const progressKey = 'so-tu-spaced-repetition-v1';
     const libraryKey = 'so-tu-word-library-v1';
     const themeKey = 'so-tu-theme-v1';
-    const stages = ['learn', 'read', 'listen', 'write'];
+    const stages = ['learn', 'read', 'listen', 'write', 'cloze'];
     const choiceKeys = ['W', 'E', 'S', 'D'];
     const readingRounds = [
       { direction: 'Anh → Việt', promptKey: 'word', promptLang: 'en', promptLabel: 'Từ tiếng Anh', choiceKey: 'meaning', choiceLang: 'vi' },
@@ -523,6 +526,9 @@
     let readScore = 0;
     let readingRound = 0;
     let writeScore = 0;
+    let clozeWords = [];
+    let clozeScore = 0;
+    let clozeAssisted = false;
     let completed = 0;
     let answered = false;
     let hintCount = 0;
@@ -1034,9 +1040,12 @@
     }
 
     function renderProgress() {
-      const base = lessonWordCount * (stages.length - 1 + readingRounds.length - Number(reviewing)) -
+      const tasksPerWord = readingRounds.length + (reviewing ? 2 : 3);
+      const base = lessonWordCount * tasksPerWord -
         knownWords.size * (readingRounds.length + 2);
-      const total = base + practiceNeeded.size * (readingRounds.length + 2) + intensivePractice.size;
+      const clozeCount = clozeWords.filter((entry) => !knownWords.has(entry.word)).length;
+      byId('stage-cloze').hidden = !clozeCount;
+      const total = base + practiceNeeded.size * (readingRounds.length + 2) + intensivePractice.size + clozeCount;
       byId('progress').max = total;
       byId('progress').value = completed;
       byId('progress-count').textContent = completed + '/' + total + ' mục';
@@ -1204,6 +1213,40 @@
       }
     }
 
+    function buildCloze(entry) {
+      const sentence = entry.example.normalize('NFC').trim();
+      const target = entry.word.normalize('NFC').trim();
+      if (!sentence || !target) return null;
+      const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+      const pattern = new RegExp('(?<![\\p{L}\\p{N}_])' + escaped + '(?![\\p{L}\\p{N}_])', 'giu');
+      if (!pattern.test(sentence)) return null;
+      return sentence.replace(pattern, '______');
+    }
+
+    function beginCloze() {
+      clozeWords = clozeWords.filter((entry) => !knownWords.has(entry.word));
+      if (!clozeWords.length) {
+        finishLesson();
+        return;
+      }
+      words = [...clozeWords];
+      byId('lesson-title').textContent = 'Điền từ vào ' + words.length + ' câu';
+      byId('lesson-intro').textContent = 'Hoàn thành câu ví dụ bằng từ vừa học. Kết quả phần này được tính riêng.';
+      beginPhase('cloze');
+    }
+
+    function finishCloze(correct) {
+      if (answered) return;
+      const entry = words[index];
+      if (correct) clozeScore++;
+      completeQuestion();
+      form.hidden = true;
+      showFeedback((correct ? 'Chính xác! ' : 'Đáp án: ') + entry.word + '.', correct ? 'correct' : 'wrong', entry.example, entry.ipa);
+      speakWord(entry.word);
+      byId('next-actions').hidden = false;
+      next.focus();
+    }
+
     function beginPhase(nextPhase) {
       if (phase === 'learn' && nextPhase === 'read' && !reviewing && !practicing) {
         words = words.filter((entry) => !knownWords.has(entry.word));
@@ -1278,30 +1321,32 @@
       const learning = phase === 'learn';
       const listening = phase === 'listen';
       const reading = phase === 'read';
+      const cloze = phase === 'cloze';
       const entry = words[index];
       answered = false;
       typingErrors = 0;
       newWordAnswerShown = false;
+      clozeAssisted = false;
       byId('known-word-actions').hidden = !learning || reviewing || practicing;
       hintCount = 0;
       assessment.dataset.reason = '';
       byId('assess-keep').hidden = true;
       renderPhaseRemaining();
       const round = reading ? readingRounds[readingRound] : null;
-      const titles = { learn: 'Gõ theo từ mẫu', listen: 'Nghe và gõ từ', write: 'Viết từ tiếng Anh' };
+      const titles = { learn: 'Gõ theo từ mẫu', listen: 'Nghe và gõ từ', write: 'Viết từ tiếng Anh', cloze: 'Điền từ vào câu' };
       const title = round ? 'Đọc ' + (readingRound + 1) + '/' + readingRounds.length + ' · ' + round.direction : titles[phase];
       const writingTarget = !reviewing && intensivePractice.has(entry.word) ? 3 : 2;
-      exerciseTitle.textContent = practicing ? 'Luyện thêm · ' + (reading ? title : 'Viết ' + (practiceWritingRound + 1) + '/' + writingTarget) : title;
+      exerciseTitle.textContent = practicing && !cloze ? 'Luyện thêm · ' + (reading ? title : 'Viết ' + (practiceWritingRound + 1) + '/' + writingTarget) : title;
       byId('question-number').textContent = (learning ? 'Từ ' : 'Câu ') + (index + 1) + '/' + words.length;
       byId('prompt').dataset.phase = phase;
-      const promptLabel = phase === 'write' ? 'Nghĩa tiếng Việt' : 'Từ tiếng Anh';
+      const promptLabel = cloze ? 'Điền từ còn thiếu' : phase === 'write' ? 'Nghĩa tiếng Việt' : 'Từ tiếng Anh';
       byId('prompt-label').textContent = round?.promptLabel || promptLabel;
       const term = byId('term');
       term.hidden = listening;
-      term.textContent = listening ? '' : entry[round?.promptKey || (phase === 'write' ? 'meaning' : 'word')];
+      term.textContent = cloze ? buildCloze(entry) : listening ? '' : entry[round?.promptKey || (phase === 'write' ? 'meaning' : 'word')];
       term.lang = round?.promptLang || (phase === 'write' ? 'vi' : 'en');
       const termIpa = byId('term-ipa');
-      termIpa.textContent = !listening && term.lang === 'en' ? entry.ipa || '' : '';
+      termIpa.textContent = !listening && !cloze && term.lang === 'en' ? entry.ipa || '' : '';
       termIpa.hidden = !termIpa.textContent;
       const modelMeaning = byId('model-meaning');
       modelMeaning.textContent = learning ? entry.meaning : '';
@@ -1315,11 +1360,14 @@
       byId('check-answer').disabled = listening;
       byId('reveal').disabled = listening;
       byId('reveal').hidden = learning;
-      hintButton.hidden = phase !== 'write';
+      hintButton.hidden = phase !== 'write' && !cloze;
       hintButton.disabled = entry.word.length < 2;
       byId('letter-hint').hidden = true;
       assessment.hidden = true;
-      byId('answer-label').textContent = { learn: 'Gõ lại từ tiếng Anh ở trên', listen: 'Gõ từ tiếng Anh bạn nghe được', write: 'Từ tiếng Anh tương ứng' }[phase] || 'Từ tiếng Anh';
+      byId('answer-label').textContent = { learn: 'Gõ lại từ tiếng Anh ở trên', listen: 'Gõ từ tiếng Anh bạn nghe được', write: 'Từ tiếng Anh tương ứng', cloze: 'Từ hoặc cụm từ còn thiếu' }[phase] || 'Từ tiếng Anh';
+      const omitted = lessonWordCount - knownWords.size - clozeWords.length;
+      byId('cloze-help').hidden = !cloze;
+      byId('cloze-help').textContent = cloze ? 'Gõ từ phù hợp vào chỗ trống. Enter để kiểm tra.' + (omitted > 0 ? ' Bỏ qua ' + omitted + ' từ chưa có câu ví dụ chứa đúng từ cần điền.' : '') : '';
       answer.setAttribute('aria-describedby', learning ? 'term model-meaning' : listening ? 'audio-status' : 'term');
       form.reset();
       answer.setCustomValidity('');
@@ -1328,7 +1376,7 @@
       const last = index === words.length - 1;
       const nextLabel = learning ? 'Từ tiếp theo' : 'Câu tiếp theo';
       const nextReadingRound = readingRounds[readingRound + 1];
-      const lastLabels = { learn: 'Sang phần Đọc', listen: 'Sang phần Viết', write: 'Xem kết quả' };
+      const lastLabels = { learn: 'Sang phần Đọc', listen: 'Sang phần Viết', write: clozeWords.some((item) => !knownWords.has(item.word)) ? 'Sang phần Điền từ' : 'Xem kết quả', cloze: 'Xem kết quả' };
       if (nextReadingRound) lastLabels.read = 'Sang phần ' + nextReadingRound.direction;
       else if (practicing) lastLabels.read = 'Sang phần Viết';
       if (practicing && practiceWritingRound === 0) lastLabels.write = 'Sang lượt Viết thứ hai';
@@ -1571,9 +1619,23 @@
         answer.setCustomValidity('Hãy gõ một từ tiếng Anh.');
         answer.reportValidity();
       } else if (guess === wordKey(entry.word)) {
-        if (phase === 'write' && !practicing) checkWriting(entry);
+        if (phase === 'cloze') finishCloze(!clozeAssisted);
+        else if (phase === 'write' && !practicing) checkWriting(entry);
         else finishWriting(reviewing || !newWordAnswerShown);
       } else {
+        if (phase === 'cloze') {
+          clozeAssisted = true;
+          typingErrors++;
+          if (typingErrors >= 2) {
+            showFeedback('Đáp án là ' + entry.word + '. Hãy đối chiếu rồi gõ lại từ đúng để hoàn thành câu.', 'retry');
+            byId('typed-comparison').textContent = answer.value;
+            byId('correct-comparison').textContent = entry.word;
+            byId('answer-comparison').hidden = false;
+          } else showFeedback('Chưa đúng. Hãy đọc lại câu và thử điền từ khác, hoặc dùng gợi ý.', 'retry');
+          answer.focus();
+          answer.select();
+          return;
+        }
         markForPractice(entry);
         typingErrors++;
         if (!reviewing && typingErrors >= 2) {
@@ -1614,9 +1676,10 @@
 
     answer.addEventListener('input', () => answer.setCustomValidity(''));
     hintButton.addEventListener('click', () => {
-      if (phase !== 'write' || form.hidden || hintButton.disabled) return;
+      if ((phase !== 'write' && phase !== 'cloze') || form.hidden || hintButton.disabled) return;
       const entry = words[index];
-      markForPractice(entry);
+      if (phase === 'cloze') clozeAssisted = true;
+      else markForPractice(entry);
       const letters = Array.from(entry.word);
       hintCount++;
       const showLast = letters.length >= 4;
@@ -1629,9 +1692,13 @@
       answer.focus();
     });
     byId('reveal').addEventListener('click', () => {
-      if ((phase !== 'write' && phase !== 'listen') || form.hidden || answer.disabled) return;
+      if (!['write', 'listen', 'cloze'].includes(phase) || form.hidden || answer.disabled) return;
       transition.hidden = true;
       const entry = words[index];
+      if (phase === 'cloze') {
+        finishCloze(false);
+        return;
+      }
       markForPractice(entry);
       if (phase === 'listen' && isHighLevel(entry)) listeningReveals.add(entry.word);
       finishWriting(false, -1);
@@ -1746,7 +1813,7 @@
       pendingKnownSpace = null;
       byId('exercise').hidden = true;
       byId('summary').hidden = false;
-      byId('stage-write').removeAttribute('aria-current');
+      for (const step of stages) byId('stage-' + step).removeAttribute('aria-current');
       byId('summary-copy').textContent = 'Đã cập nhật lịch ôn cho ' + lessonWordCount + ' từ.' +
         (practicing ? ' Đã luyện thêm ' + practiceWordCount + ' từ.' : '');
       renderLevelOutcomes();
@@ -1754,6 +1821,9 @@
       byId('listen-score').textContent = !testedCount ? 'Không cần' : listenedCount ? listenScore + '/' + listenedCount : 'Bỏ qua';
       byId('read-score').textContent = testedCount ? readScore + '/' + (testedCount * readingRounds.length) : 'Không cần';
       byId('write-score').textContent = testedCount ? writeScore + '/' + testedCount : 'Không cần';
+      const clozeCount = clozeWords.filter((entry) => !knownWords.has(entry.word)).length;
+      byId('cloze-score-card').hidden = !clozeCount;
+      byId('cloze-score').textContent = clozeScore + '/' + clozeCount;
       renderProgress();
       renderSummaryRemaining();
       byId('summary-title').focus({ preventScroll: true });
@@ -1803,6 +1873,10 @@
             return;
           }
         }
+        beginCloze();
+        return;
+      }
+      if (phase === 'cloze' && index === words.length - 1) {
         finishLesson();
         return;
       }
@@ -1827,14 +1901,17 @@
       byId('stage-read').querySelector('strong').textContent = reviewing ? '1. Đọc' : '2. Đọc';
       byId('stage-listen').querySelector('strong').textContent = reviewing ? '2. Nghe' : '3. Nghe';
       byId('stage-write').querySelector('strong').textContent = reviewing ? '3. Viết' : '4. Viết';
+      byId('stage-cloze').querySelector('strong').textContent = reviewing ? '4. Điền từ' : '5. Điền từ';
       byId('session-kind').textContent = reviewing ? 'Ôn từ đến hạn' : 'Học từ mới';
       byId('lesson-title').textContent = (reviewing ? 'Ôn ' : 'Học ') + words.length + ' từ';
-      byId('lesson-intro').textContent = reviewing ? 'Đọc hai chiều, gõ từ nghe được rồi viết từ theo nghĩa.' : 'Làm quen với từ, đọc hai chiều, gõ từ nghe được rồi viết từ theo nghĩa.';
+      byId('lesson-intro').textContent = reviewing ? 'Đọc hai chiều, nghe, viết rồi điền từ vào câu ví dụ.' : 'Làm quen, đọc hai chiều, nghe, viết rồi điền từ vào câu ví dụ.';
       listenScore = 0;
       listenedCount = 0;
       readScore = 0;
       readingRound = 0;
       writeScore = 0;
+      clozeScore = 0;
+      clozeWords = words.filter((entry) => buildCloze(entry) !== null);
       completed = 0;
       lessonWordCount = words.length;
       lessonStartingLevels = words.map((entry) => ({ entry, level: records[entry.word]?.level || 0 }));
