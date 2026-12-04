@@ -349,6 +349,7 @@
       <section class="feedback" id="self-assessment" aria-labelledby="assessment-question" hidden>
         <p><strong id="assessment-question">Bạn có thể tự nhớ lại từ này không?</strong></p>
         <p class="small" id="assessment-detail"></p>
+        <p class="small">← / → để chọn · Enter để xác nhận</p>
         <div class="actions">
           <button class="btn" type="button" id="assess-down" aria-describedby="assessment-question assessment-detail">Mình cần ôn thêm</button>
           <button class="btn" type="button" id="assess-keep" aria-describedby="assessment-question assessment-detail" hidden>Giữ cấp</button>
@@ -477,8 +478,8 @@
     const speaker = window.speechSynthesis;
     let activeUtterance = null;
     let speechStartTimer = null;
-    let pendingReadingAdvance = false;
-    let readingAdvanceTimer = null;
+    let activeReadingSpeech = false;
+    const speechQueue = [];
     const form = byId('writing-form');
     const answer = byId('answer');
     const next = byId('next');
@@ -1074,10 +1075,8 @@
     }
 
     function stopPronunciation() {
-      pendingReadingAdvance = false;
-      clearTimeout(readingAdvanceTimer);
-      readingAdvanceTimer = null;
-      next.disabled = false;
+      speechQueue.length = 0;
+      activeReadingSpeech = false;
       clearTimeout(speechStartTimer);
       speechStartTimer = null;
       if (!activeUtterance) return;
@@ -1085,18 +1084,26 @@
       speaker?.cancel();
     }
 
-    function continueAfterReadingSpeech() {
-      if (!pendingReadingAdvance) return;
-      pendingReadingAdvance = false;
-      clearTimeout(readingAdvanceTimer);
-      readingAdvanceTimer = null;
-      next.disabled = false;
-      if (phase === 'read' && answered && !lesson.hidden && !byId('exercise').hidden) advanceQuestion();
+    function continueSpeechQueue() {
+      if (activeUtterance) return;
+      activeReadingSpeech = false;
+      const request = speechQueue.shift();
+      if (request) startPronunciation(request.word, request.callbacks, request.reading);
     }
 
     function speakWord(word, callbacks = {}) {
+      const reading = phase === 'read';
+      if (activeReadingSpeech || speechQueue.length) {
+        speechQueue.push({ word, callbacks, reading });
+        return true;
+      }
       stopPronunciation();
+      return startPronunciation(word, callbacks, reading);
+    }
+
+    function startPronunciation(word, callbacks, reading) {
       if (!speaker || typeof SpeechSynthesisUtterance !== 'function') return false;
+      activeReadingSpeech = reading;
       let voices = [];
       try { voices = speaker.getVoices().filter((voice) => /^en(?:[-_]|$)/i.test(voice.lang)); } catch {}
       const american = (voice) => voice.lang.replace('_', '-').toLowerCase() === 'en-us';
@@ -1122,7 +1129,7 @@
           speechStartTimer = null;
           activeUtterance = null;
           callbacks.end?.();
-          continueAfterReadingSpeech();
+          continueSpeechQueue();
         };
         utterance.onerror = (event) => {
           if (activeUtterance !== utterance) return;
@@ -1133,7 +1140,7 @@
             speak(null, false);
           } else {
             callbacks.error?.(event.error || 'synthesis-failed');
-            continueAfterReadingSpeech();
+            continueSpeechQueue();
           }
         };
         activeUtterance = utterance;
@@ -1143,7 +1150,7 @@
           speechStartTimer = null;
           speaker.cancel();
           callbacks.error?.('start-timeout');
-          continueAfterReadingSpeech();
+          continueSpeechQueue();
         }, 8000);
         try {
           if (speaker.paused) speaker.resume();
@@ -1154,7 +1161,7 @@
           speechStartTimer = null;
           activeUtterance = null;
           callbacks.error?.('synthesis-failed');
-          continueAfterReadingSpeech();
+          continueSpeechQueue();
           return true;
         }
       }
@@ -1260,7 +1267,13 @@
     }
 
     function renderQuestion() {
-      stopPronunciation();
+      // Keep completed reading answers audible while the next question appears.
+      // Pending listening/writing audio belongs to the previous screen.
+      if (activeReadingSpeech) {
+        for (let i = speechQueue.length - 1; i >= 0; i--) {
+          if (!speechQueue[i].reading) speechQueue.splice(i, 1);
+        }
+      } else stopPronunciation();
       pendingKnownSpace = null;
       const learning = phase === 'learn';
       const listening = phase === 'listen';
@@ -1648,6 +1661,20 @@
 
     lesson.addEventListener('keydown', (event) => {
       if (event.isComposing || event.altKey || event.metaKey || event.ctrlKey || answered || lesson.hidden) return;
+      if (!assessment.hidden && !document.querySelector('dialog[open]') && !document.querySelector('main').inert) {
+        if (!['ArrowLeft', 'ArrowRight', 'Enter'].includes(event.key)) return;
+        const options = [...assessment.querySelectorAll('button')].filter((button) => !button.hidden && !button.disabled);
+        if (!options.length) return;
+        event.preventDefault();
+        if (event.key === 'Enter') {
+          if (!event.repeat) (options.includes(document.activeElement) ? document.activeElement : options[0]).click();
+        } else {
+          const current = options.indexOf(document.activeElement);
+          const direction = event.key === 'ArrowRight' ? 1 : -1;
+          options[(current < 0 ? (direction === 1 ? 0 : options.length - 1) : (current + direction + options.length) % options.length)].focus();
+        }
+        return;
+      }
       if (phase === 'read') {
         const position = choiceKeys.findIndex((key) => event.code === 'Key' + key);
         const choice = choices.children[position];
@@ -1736,17 +1763,6 @@
 
     function advanceQuestion() {
       if (!answered) return;
-      if (phase === 'read' && activeUtterance) {
-        if (pendingReadingAdvance) return;
-        pendingReadingAdvance = true;
-        next.disabled = true;
-        readingAdvanceTimer = setTimeout(() => {
-          if (!pendingReadingAdvance) return;
-          stopPronunciation();
-          if (phase === 'read' && answered && !lesson.hidden) advanceQuestion();
-        }, 12000);
-        return;
-      }
       if (phase === 'read' && index === words.length - 1 && readingRound + 1 < readingRounds.length) {
         readingRound++;
         beginPhase('read');
