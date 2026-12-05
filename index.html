@@ -94,6 +94,9 @@
     .prompt[data-phase="write"] { background: var(--amber); }
     .term { font: 500 clamp(2rem, 7vw, 3.1rem)/1.08 Georgia, serif; overflow-wrap: anywhere; }
     .prompt[data-phase="cloze"] .term { font-size: clamp(1.2rem, 3vw, 1.8rem); line-height: 1.5; }
+    .example-translation { width: 100%; padding: 10px 13px; border-radius: 9px; background: var(--white); color: var(--ink); text-align: left; overflow-wrap: anywhere; }
+    .example-translation p { margin: 0; }
+    .example-translation p + p { margin-top: 4px; font-size: clamp(1rem, 2.5vw, 1.15rem); line-height: 1.5; }
     .model-meaning { margin: 0; padding: 5px 13px; border-radius: 8px; background: var(--white); color: var(--ink); font-size: clamp(1.15rem, 3.5vw, 1.55rem); line-height: 1.35; font-weight: 750; text-align: center; overflow-wrap: anywhere; }
     .choices, .scores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
     .choice { display: flex; align-items: center; gap: 9px; text-align: left; overflow-wrap: anywhere; }
@@ -314,6 +317,10 @@
       <div class="prompt" id="prompt">
         <p class="eyebrow" id="prompt-label"></p>
         <div class="term" id="term"></div>
+        <div class="example-translation" id="example-translation" hidden>
+          <p class="small muted">Nghĩa cả câu</p>
+          <p id="example-vi" lang="vi"></p>
+        </div>
         <p class="ipa" id="term-ipa" lang="en" hidden></p>
         <p class="model-meaning" id="model-meaning" lang="vi" hidden></p>
         <div class="audio-controls" id="audio-controls" hidden>
@@ -417,12 +424,13 @@
         <div class="import-field"><label for="new-meaning">Nghĩa tiếng Việt</label><input id="new-meaning" maxlength="180" required></div>
         <div class="import-field"><label for="new-ipa">Phiên âm IPA (tùy chọn)</label><input id="new-ipa" maxlength="100" placeholder="/ˈhæbɪt/"></div>
         <div class="import-field"><label for="new-example">Ví dụ tiếng Anh (tùy chọn)</label><input id="new-example" lang="en" maxlength="320"></div>
+        <div class="import-field"><label for="new-example-vi">Dịch nghĩa cả câu sang tiếng Việt (tùy chọn)</label><textarea id="new-example-vi" lang="vi" maxlength="640" rows="2" placeholder="Nhập bản dịch đầy đủ của câu ví dụ"></textarea></div>
       </fieldset>
       <fieldset class="import-fields" id="bulk-fields" hidden disabled>
         <div class="import-field">
           <label for="bulk-words">Danh sách từ</label>
-          <p class="muted small" id="bulk-help">Sao chép 2 đến 4 cột theo thứ tự từ tiếng Anh, nghĩa tiếng Việt, ví dụ, phiên âm IPA. Hai cột cuối là tùy chọn. Để trống cột ví dụ nếu chỉ thêm IPA. Dán trực tiếp vào ô bên dưới.</p>
-          <textarea id="bulk-words" aria-describedby="bulk-help" required placeholder="curious&#9;tò mò&#9;I’m curious about it."></textarea>
+          <p class="muted small" id="bulk-help">Sao chép 2 đến 5 cột theo thứ tự: từ tiếng Anh, nghĩa của từ, ví dụ tiếng Anh, phiên âm IPA, bản dịch tiếng Việt của cả câu. Ba cột cuối là tùy chọn. Giữ ô trống ở cột không dùng; danh sách 2–4 cột cũ vẫn nhập được.</p>
+          <textarea id="bulk-words" aria-describedby="bulk-help" required placeholder="curious&#9;tò mò&#9;I’m curious about it.&#9;/ˈkjʊəriəs/&#9;Tôi tò mò về điều đó."></textarea>
         </div>
       </fieldset>
       <p class="muted small" id="import-feedback" role="status"></p>
@@ -492,6 +500,322 @@
     const home = byId('home');
     const lesson = byId('lesson');
     const settings = byId('settings');
+    const exampleTranslations = Object.freeze({
+  "according to the guidelines, ten percent of the dwellings in the development must be affordable.": "Theo hướng dẫn, mười phần trăm số nhà ở trong dự án phải có mức giá vừa túi tiền.",
+  "it really annoys me when people expect me to tip as well as pay a service charge in a restaurant.": "Tôi thực sự khó chịu khi mọi người mong tôi vừa trả phí phục vụ vừa phải cho tiền boa ở nhà hàng.",
+  "the department manager has the authority to approve all travel expenses.": "Trưởng bộ phận có thẩm quyền phê duyệt mọi chi phí đi lại.",
+  "foreign sales of automobiles, parts, and engines amounted to $5.9 billion.": "Doanh số bán ô tô, phụ tùng và động cơ ở nước ngoài đạt 5,9 tỷ đô la.",
+  "many companies choose to produce abroad because of the low labour costs and the availability of skilled labour.": "Nhiều công ty chọn sản xuất ở nước ngoài vì chi phí lao động thấp và có sẵn nguồn lao động lành nghề.",
+  "the airline regularly offers last-minute bookings at bargain prices.": "Hãng hàng không thường xuyên cung cấp các vé đặt sát giờ khởi hành với giá hời.",
+  "college baseball teams across the country are getting ready for the new season.": "Các đội bóng chày đại học trên khắp cả nước đang chuẩn bị cho mùa giải mới.",
+  "both of these books are available at bookstores and shops that specialize in bird supplies.": "Cả hai cuốn sách này đều có bán tại các hiệu sách và cửa hàng chuyên cung cấp đồ dùng cho chim.",
+  "this is your captain speaking. we expect to be landing at osaka kansai airport in an hour's time.": "Đây là cơ trưởng đang nói. Chúng tôi dự kiến hạ cánh xuống sân bay Osaka Kansai sau một giờ nữa.",
+  "sioux railway is the ninth largest rail carrier in the nation.": "Sioux Railway là hãng vận tải đường sắt lớn thứ chín trong cả nước.",
+  "which firm will be catering at the wedding reception?": "Công ty nào sẽ cung cấp dịch vụ ăn uống cho tiệc cưới?",
+  "debbie works for an investment bank and is presently commuting between paris and luxembourg.": "Debbie làm việc cho một ngân hàng đầu tư và hiện đang đi lại giữa Paris và Luxembourg để làm việc.",
+  "as theater employees, we get complimentary tickets.": "Là nhân viên nhà hát, chúng tôi được nhận vé miễn phí.",
+  "a number of charities are coordinating their efforts to distribute food to the region.": "Một số tổ chức từ thiện đang phối hợp nỗ lực phân phát thực phẩm cho khu vực này.",
+  "i want to have this package delivered by motorcycle courier.": "Tôi muốn kiện hàng này được nhân viên chuyển phát bằng xe máy giao đến.",
+  "pregnant women don't have to pay dental charges under the current health system.": "Theo hệ thống y tế hiện hành, phụ nữ mang thai không phải trả các khoản phí nha khoa.",
+  "traditionally, the president designates his or her successor.": "Theo thông lệ, tổng thống chỉ định người kế nhiệm của mình.",
+  "the ship sailed into the dock to be refitted.": "Con tàu đi vào ụ tàu để được sửa chữa và trang bị lại.",
+  "most placements of agency it staff are of a three-month or six-month duration.": "Phần lớn các đợt bố trí nhân viên công nghệ thông tin qua công ty cung ứng nhân lực kéo dài ba hoặc sáu tháng.",
+  "this room is for the exclusive use of guests.": "Phòng này dành riêng cho khách sử dụng.",
+  "there are lots of people off school this week with flu.": "Tuần này có rất nhiều người nghỉ học vì bị cúm.",
+  "america's largest grocery store chain will be bringing two new stores to oakland.": "Chuỗi cửa hàng thực phẩm lớn nhất nước Mỹ sẽ mở thêm hai cửa hàng ở Oakland.",
+  "spend at least a half-day each weekend on family activities, such as ice skating, in-line skating, hiking, swimming, or skiing.": "Hãy dành ít nhất nửa ngày mỗi cuối tuần cho các hoạt động gia đình như trượt băng, trượt patin, đi bộ đường dài, bơi lội hoặc trượt tuyết.",
+  "for homework i want you to write an essay on endangered species.": "Về bài tập về nhà, tôi muốn các em viết một bài luận về các loài có nguy cơ tuyệt chủng.",
+  "the polls have closed but the results of the election are still incomplete.": "Các điểm bỏ phiếu đã đóng cửa nhưng kết quả bầu cử vẫn chưa đầy đủ.",
+  "installation of the new system will take several days.": "Việc lắp đặt hệ thống mới sẽ mất vài ngày.",
+  "the lighting system would be considered as a whole, including items such as fog lamps, sidelights and indicator lights.": "Hệ thống chiếu sáng sẽ được xem xét như một tổng thể, bao gồm các bộ phận như đèn sương mù, đèn vị trí và đèn xi nhan.",
+  "have you seen her lately?": "Gần đây bạn có gặp cô ấy không?",
+  "the 17-story building had a buyer's lounge on the first floor and a barbershop on the mezzanine.": "Tòa nhà 17 tầng có một phòng chờ dành cho người mua ở tầng một và một tiệm cắt tóc trên tầng lửng.",
+  "farmers import most of their machinery and materials.": "Nông dân nhập khẩu phần lớn máy móc và vật tư của họ.",
+  "the memorandum was dated 23 august, 2001.": "Bản ghi nhớ được đề ngày 23 tháng 8 năm 2001.",
+  "they had to leave at midnight.": "Họ phải rời đi lúc nửa đêm.",
+  "he works as a painter and teaches art classes on weekends.": "Anh ấy làm họa sĩ và dạy các lớp mỹ thuật vào cuối tuần.",
+  "we're trying to cut down on the amount of paperwork involved.": "Chúng tôi đang cố gắng giảm bớt khối lượng công việc giấy tờ liên quan.",
+  "frederick the great was the patron of many artists.": "Friedrich Đại đế là người bảo trợ cho nhiều nghệ sĩ.",
+  "the hotel has a business center with a computer, printer, and photocopier.": "Khách sạn có một trung tâm dịch vụ văn phòng với máy tính, máy in và máy photocopy.",
+  "the doctor should give you a repeat prescription.": "Bác sĩ nên cấp cho bạn một đơn thuốc để tiếp tục dùng thuốc đã được kê trước đó.",
+  "duggan, a tv presenter and one-time journalist, made the announcement last week.": "Duggan, một người dẫn chương trình truyền hình từng làm nhà báo, đã đưa ra thông báo vào tuần trước.",
+  "we had a very productive meeting - i felt we solved lots of problems.": "Chúng tôi đã có một cuộc họp rất hiệu quả; tôi cảm thấy chúng tôi đã giải quyết được nhiều vấn đề.",
+  "studies show that if a working environment is pleasant, productivity increases.": "Các nghiên cứu cho thấy năng suất tăng lên khi môi trường làm việc dễ chịu.",
+  "visitors to the country have been asked to fill in a detailed questionnaire.": "Du khách đến đất nước này được yêu cầu điền một bảng câu hỏi chi tiết.",
+  "despite opposition from his family, he quit school and became an actor.": "Bất chấp sự phản đối của gia đình, anh ấy bỏ học và trở thành diễn viên.",
+  "we had three rainy days on holiday, but otherwise it was sunny.": "Chúng tôi gặp ba ngày mưa trong kỳ nghỉ, còn lại trời đều nắng.",
+  "they have not yet decided where to relocate the factory.": "Họ vẫn chưa quyết định sẽ di dời nhà máy đến đâu.",
+  "toss the salad with a vinaigrette dressing.": "Hãy trộn món salad với nước xốt dầu giấm.",
+  "now that we have a baby, we seldom get the chance to go to the cinema.": "Từ khi có em bé, chúng tôi hiếm khi có cơ hội đi xem phim.",
+  "on display were boxing gloves which bore rocky marciano's signature.": "Những đôi găng tay quyền anh mang chữ ký của Rocky Marciano đã được trưng bày.",
+  "the singer was interviewed in his hotel suite.": "Ca sĩ được phỏng vấn trong phòng suite của anh ấy tại khách sạn.",
+  "the auditors conducted a thorough review of the company's accounts.": "Các kiểm toán viên đã tiến hành rà soát kỹ lưỡng sổ sách kế toán của công ty.",
+  "we have three new trainees in the accounting department.": "Chúng tôi có ba nhân viên tập sự mới trong phòng kế toán.",
+  "they showed pictures of the horse and its trainer.": "Họ cho xem những bức ảnh chụp con ngựa và người huấn luyện nó.",
+  "you can call your bank and perform a transaction using a touch-tone phone.": "Bạn có thể gọi cho ngân hàng và thực hiện giao dịch bằng điện thoại bấm phím phát tín hiệu âm thanh.",
+  "she had an unhappy childhood.": "Cô ấy đã trải qua một tuổi thơ bất hạnh.",
+  "are you able to verify the figures in your report?": "Bạn có thể kiểm chứng các số liệu trong báo cáo của mình không?",
+  "the author has a vision of an emerging worldwide christian communion.": "Tác giả hình dung về một cộng đồng Kitô giáo đang hình thành trên toàn thế giới.",
+  "the plans should be drawn as accurately as possible.": "Các bản vẽ phải được vẽ chính xác nhất có thể.",
+  "the company will celebrate its twentieth anniversary with a gala dinner next month.": "Công ty sẽ kỷ niệm 20 năm thành lập bằng một bữa tiệc tối long trọng vào tháng tới.",
+  "your starting salary is £23,000 per annum and will be reviewed annually.": "Mức lương khởi điểm của bạn là 23.000 mỗi năm và sẽ được xem xét lại hằng năm.",
+  "she was a successful banker by the time she was 40.": "Đến năm 40 tuổi, cô ấy đã là một nhân viên ngân hàng thành đạt.",
+  "the sports centre has a basketball court and two squash courts.": "Trung tâm thể thao có một sân bóng rổ và hai sân bóng quần.",
+  "the hotel suite includes a spacious master bedroom and a modern bathroom.": "Phòng suite của khách sạn có một phòng ngủ chính rộng rãi và một phòng tắm hiện đại.",
+  "the executive of the health workers' union accepted the proposed pay increase on behalf of their members.": "Đại diện lãnh đạo công đoàn nhân viên y tế đã thay mặt các thành viên chấp nhận mức tăng lương được đề xuất.",
+  "the dinner included a generous buffet and drinks.": "Bữa tối gồm tiệc tự chọn phong phú và đồ uống.",
+  "it'll save time if we go by cab.": "Chúng ta sẽ tiết kiệm thời gian nếu đi bằng taxi.",
+  "we stayed in a cabin in the mountains for two weeks.": "Chúng tôi đã ở trong một căn nhà gỗ trên núi suốt hai tuần.",
+  "the flexible savings account has an online calculator that helps employees estimate health expenses.": "Tài khoản tiết kiệm linh hoạt có một công cụ tính toán trực tuyến giúp nhân viên ước tính chi phí y tế.",
+  "the cost of completion has been revised upwards again due to inflation.": "Chi phí hoàn thành lại được điều chỉnh tăng do lạm phát.",
+  "mascagni was a competent conductor of orchestral music as well as opera.": "Mascagni là một nhạc trưởng có năng lực trong cả nhạc giao hưởng lẫn opera.",
+  "thank you for your booking. you will receive confirmation in the post within three working days.": "Cảm ơn bạn đã đặt chỗ. Bạn sẽ nhận được thư xác nhận qua đường bưu điện trong vòng ba ngày làm việc.",
+  "he sent her a note of congratulation on her election victory.": "Anh ấy gửi cho cô ấy một lời chúc mừng về chiến thắng trong cuộc bầu cử.",
+  "telephone calls and correspondence to the company were ignored.": "Các cuộc điện thoại và thư từ gửi đến công ty đều bị phớt lờ.",
+  "all the company's aircraft have been grounded, after a defect in the engine cooling system was discovered.": "Toàn bộ máy bay của công ty đã bị đình bay sau khi người ta phát hiện một lỗi trong hệ thống làm mát động cơ.",
+  "the company does not accept returns on any technology products unless they're defective or damaged.": "Công ty không chấp nhận trả lại bất kỳ sản phẩm công nghệ nào trừ khi chúng bị lỗi hoặc hư hỏng.",
+  "authority to make financial decisions has been delegated to a special committee.": "Quyền đưa ra các quyết định tài chính đã được giao cho một ủy ban đặc biệt.",
+  "lawyers deleted all names and other identifying details from the documents.": "Các luật sư đã xóa toàn bộ tên và những chi tiết nhận dạng khác khỏi tài liệu.",
+  "the database is simple to use and requires no expertise at all.": "Cơ sở dữ liệu này dễ sử dụng và hoàn toàn không đòi hỏi kiến thức chuyên môn.",
+  "there will be no regular garbage collection monday.": "Sẽ không có dịch vụ thu gom rác thường lệ vào thứ Hai.",
+  "this graph shows how consumer spending has varied in relationship to inflation over the last five years.": "Biểu đồ này cho thấy chi tiêu của người tiêu dùng đã thay đổi như thế nào trong mối tương quan với lạm phát trong năm năm qua.",
+  "we sell 32 different flavours of ice cream.": "Chúng tôi bán kem với 32 hương vị khác nhau.",
+  "it is an illogical statement, because if one part is true, then the other must be false.": "Đó là một phát biểu phi logic, bởi nếu một phần đúng thì phần còn lại phải sai.",
+  "the inspector said that standards at the school had to be raised.": "Thanh tra viên nói rằng các tiêu chuẩn tại trường cần được nâng cao.",
+  "microsoft came to harvard business school to recruit summer interns.": "Microsoft đã đến Trường Kinh doanh Harvard để tuyển thực tập sinh mùa hè.",
+  "he went up the ladder onto the deck.": "Anh ấy leo thang lên boong tàu.",
+  "water was leaking from the pipe.": "Nước đang rò rỉ từ đường ống.",
+  "the company implemented new software to minimize operating costs and improve efficiency.": "Công ty đã triển khai phần mềm mới để giảm thiểu chi phí vận hành và nâng cao hiệu quả.",
+  "prices are based on full occupancy of an apartment.": "Giá được tính trên cơ sở căn hộ được sử dụng hết sức chứa.",
+  "she omitted to mention that they were staying the night.": "Cô ấy đã không đề cập đến việc họ sẽ ở lại qua đêm.",
+  "certain courses are compulsory; others are optional.": "Một số khóa học là bắt buộc, còn những khóa khác là tự chọn.",
+  "i just get a small paycheck every month.": "Mỗi tháng tôi chỉ nhận được một khoản lương nhỏ.",
+  "being a responsible pet owner means caring for your pet.": "Làm một người chủ có trách nhiệm nghĩa là phải chăm sóc thú cưng của mình.",
+  "the film won an award for its photography.": "Bộ phim đã giành được một giải thưởng về kỹ thuật quay phim.",
+  "i'm afraid i wasn't very polite to her.": "Tôi e rằng mình đã không lịch sự lắm với cô ấy.",
+  "the job ad said they wanted proficiency in at least two languages.": "Thông báo tuyển dụng cho biết họ muốn ứng viên thành thạo ít nhất hai ngôn ngữ.",
+  "people who work with furnaces in a steel factory need to wear protective clothing.": "Những người làm việc với lò nung trong nhà máy thép cần mặc quần áo bảo hộ.",
+  "you can easily submit an online application for the renewal of your business license.": "Bạn có thể dễ dàng nộp hồ sơ trực tuyến để gia hạn giấy phép kinh doanh.",
+  "the shop was so busy that it took me ages to get the salesperson's attention.": "Cửa hàng quá đông đến mức tôi mất rất lâu mới thu hút được sự chú ý của nhân viên bán hàng.",
+  "the museum has several life-sized sculptures of people and animals.": "Bảo tàng có một số tác phẩm điêu khắc người và động vật với kích thước như thật.",
+  "i always read any online feedback about a seller before i buy anything from them.": "Tôi luôn đọc các phản hồi trực tuyến về người bán trước khi mua bất cứ thứ gì từ họ.",
+  "i spent a semester at the university of madrid.": "Tôi đã học một học kỳ tại Đại học Madrid.",
+  "newspapers and broken glass litter the sidewalk.": "Báo và kính vỡ vương vãi trên vỉa hè.",
+  "i haven't come here on vacation or to sightsee.": "Tôi không đến đây để nghỉ mát hay tham quan.",
+  "hot soup is very comforting on a cold winter's day.": "Súp nóng rất dễ chịu vào một ngày đông lạnh giá.",
+  "she refused to assist him with the project purely out of spite.": "Cô ấy từ chối giúp anh ấy thực hiện dự án chỉ vì ác ý.",
+  "he chose a cartoon from the stack of dvds on the shelf.": "Anh ấy chọn một bộ phim hoạt hình từ chồng đĩa DVD trên kệ.",
+  "they won't find many takers for the house at that price.": "Họ sẽ không tìm được nhiều người muốn mua căn nhà với mức giá đó.",
+  "the teacher asked the students to open their textbooks to page 45.": "Giáo viên yêu cầu học sinh mở sách giáo khoa đến trang 45.",
+  "our boxes are in transit and should arrive tomorrow.": "Những chiếc hộp của chúng tôi đang trên đường vận chuyển và dự kiến sẽ đến vào ngày mai.",
+  "the manager sent an urgent email requesting all department heads to submit their quarterly budgets today.": "Người quản lý đã gửi một email khẩn yêu cầu tất cả trưởng bộ phận nộp ngân sách quý ngay hôm nay.",
+  "the utility of this substance has been proven in a series of tests.": "Tính hữu ích của chất này đã được chứng minh qua một loạt thử nghiệm.",
+  "the voucher is valid between july and december and entitles you to ten percent off all overseas flights.": "Phiếu ưu đãi có hiệu lực từ tháng Bảy đến tháng Mười Hai và cho phép bạn được giảm mười phần trăm giá của tất cả các chuyến bay quốc tế.",
+  "enrolment forms and information booklets are available from the school.": "Mẫu đăng ký nhập học và các tập sách thông tin có sẵn tại trường.",
+  "as soon as the baby is born he'll start to take an interest in the world around him.": "Ngay khi em bé chào đời, bé sẽ bắt đầu quan tâm đến thế giới xung quanh.",
+  "i called my broker for advice about investing in the stock market.": "Tôi đã gọi cho người môi giới để xin tư vấn về việc đầu tư vào thị trường chứng khoán.",
+  "many trains are subject to cancellation because of the flooding.": "Nhiều chuyến tàu có thể bị hủy do lũ lụt.",
+  "she started as a cashier making $6.50 an hour, then moved up to customer service manager, making $7.65 an hour.": "Cô ấy bắt đầu làm thu ngân với mức lương 6,50 đô la một giờ, sau đó được thăng lên quản lý dịch vụ khách hàng với mức lương 7,65 đô la một giờ.",
+  "the most recent official figures show that 2.81 million people are employed on a part-time or casual basis.": "Số liệu chính thức mới nhất cho thấy 2,81 triệu người đang làm việc bán thời gian hoặc thời vụ.",
+  "use shampoos and conditioners formulated for color-treated hair to prevent fading.": "Hãy dùng dầu gội và dầu xả dành cho tóc nhuộm để ngăn tóc phai màu.",
+  "all information will be treated as strictly confidential.": "Mọi thông tin sẽ được giữ tuyệt đối bí mật.",
+  "the cumulative effect of using so many chemicals on the land could be disastrous.": "Tác động tích lũy của việc sử dụng quá nhiều hóa chất trên đất có thể gây ra hậu quả thảm khốc.",
+  "they decorated the wedding car with ribbons and flowers.": "Họ trang trí xe cưới bằng ruy băng và hoa.",
+  "new tax regulations would cut the deduction for business lunches.": "Các quy định thuế mới sẽ cắt giảm khoản khấu trừ dành cho những bữa trưa phục vụ công việc.",
+  "the date for the meeting is now definite: 5 march.": "Ngày họp hiện đã được ấn định chắc chắn: ngày 5 tháng 3.",
+  "our idea was to create a local directory with information for new residents.": "Ý tưởng của chúng tôi là tạo một danh bạ địa phương cung cấp thông tin cho cư dân mới.",
+  "some cities in the world do not have proper facilities for the disposal of sewage.": "Một số thành phố trên thế giới không có cơ sở thích hợp để xử lý nước thải.",
+  "drill three holes in the wall for the screws.": "Hãy khoan ba lỗ trên tường để bắt vít.",
+  "it's a shame this industry could not be a bit more economical with the costs.": "Thật đáng tiếc là ngành này không thể tiết kiệm chi phí hơn một chút.",
+  "we take consumer complaints very seriously and resolve them as quickly and efficiently as possible.": "Chúng tôi coi trọng các khiếu nại của người tiêu dùng và giải quyết chúng nhanh chóng, hiệu quả nhất có thể.",
+  "we have enrolled eighty children in this day-care program.": "Chúng tôi đã ghi danh 80 trẻ vào chương trình chăm sóc ban ngày này.",
+  "her job is to hand out flyers for the club on street corners.": "Công việc của cô ấy là phát tờ rơi quảng cáo cho câu lạc bộ ở các góc phố.",
+  "they also sell garden ornaments such as statues and fountains.": "Họ cũng bán đồ trang trí sân vườn như tượng và đài phun nước.",
+  "each store is owned by an individual who pays a fee for the franchise.": "Mỗi cửa hàng thuộc sở hữu của một cá nhân trả phí để được nhượng quyền kinh doanh.",
+  "customer service is important, so businesses can't afford to frustrate customers.": "Dịch vụ khách hàng rất quan trọng, vì vậy các doanh nghiệp không thể để khách hàng thất vọng.",
+  "smaller segments of the garment industry that depend more highly on exports will face even higher losses.": "Những phân khúc nhỏ hơn của ngành may mặc vốn phụ thuộc nhiều hơn vào xuất khẩu sẽ phải đối mặt với thiệt hại còn lớn hơn.",
+  "the school would like to thank all the pupils and parents who were so generous with their donations.": "Nhà trường xin cảm ơn tất cả học sinh và phụ huynh đã hào phóng quyên góp.",
+  "the hotel is looking for experienced housekeepers to maintain high standards of room cleanliness.": "Khách sạn đang tìm kiếm nhân viên buồng phòng có kinh nghiệm để duy trì tiêu chuẩn cao về độ sạch sẽ của phòng.",
+  "he served his internship at garfield hospital.": "Anh ấy đã thực tập tại Bệnh viện Garfield.",
+  "the game was interrupted several times by rain.": "Trận đấu đã bị gián đoạn nhiều lần vì mưa.",
+  "she is very knowledgeable about plants.": "Cô ấy rất am hiểu về thực vật.",
+  "we drove along a muddy lane to reach the farmhouse.": "Chúng tôi lái xe dọc theo một con đường nhỏ lầy lội để đến ngôi nhà ở trang trại.",
+  "there aren't enough seats for all the guests - i must tell the organizers.": "Không có đủ chỗ ngồi cho tất cả khách mời; tôi phải báo cho ban tổ chức.",
+  "all new employees must attend a two-day orientation before starting work.": "Tất cả nhân viên mới phải tham gia chương trình định hướng kéo dài hai ngày trước khi bắt đầu làm việc.",
+  "she bought the jacket at an outlet near the airport for half the usual price.": "Cô ấy mua chiếc áo khoác tại một cửa hàng bán hàng giảm giá gần sân bay với giá chỉ bằng một nửa thông thường.",
+  "take the cake out of the oven.": "Hãy lấy bánh ra khỏi lò nướng.",
+  "my library books are a week overdue.": "Những cuốn sách tôi mượn ở thư viện đã quá hạn trả một tuần.",
+  "she bought a packet of tea leaves and some fresh milk from the grocery store.": "Cô ấy mua một gói trà và một ít sữa tươi ở cửa hàng thực phẩm.",
+  "she finished the race panting heavily.": "Cô ấy về đích trong trạng thái thở hổn hển.",
+  "we'll have to get a plumber in to look at that water tank.": "Chúng ta sẽ phải gọi thợ sửa ống nước đến kiểm tra bồn nước đó.",
+  "cinema in britain is undergoing a revival of popularity.": "Điện ảnh ở Anh đang được công chúng yêu thích trở lại.",
+  "the children put up posters on the classroom walls.": "Bọn trẻ dán áp phích lên tường lớp học.",
+  "the figures are imprecise because they're based on a prediction of next year's sales.": "Các số liệu không chính xác vì chúng dựa trên dự đoán doanh số của năm tới.",
+  "the business is not really profitable enough.": "Công việc kinh doanh thực sự chưa mang lại đủ lợi nhuận.",
+  "we'll have to leave fairly promptly if we want to catch that train.": "Chúng ta sẽ phải rời đi khá sớm nếu muốn kịp chuyến tàu đó.",
+  "this dessert can be served straight from the refrigerator.": "Món tráng miệng này có thể được dùng ngay sau khi lấy ra khỏi tủ lạnh.",
+  "the airline reimbursed me for the amount they had overcharged me.": "Hãng hàng không đã hoàn trả cho tôi số tiền họ thu vượt mức.",
+  "retailers have been attracted to the site by a range of incentives.": "Các nhà bán lẻ bị thu hút đến địa điểm này nhờ nhiều hình thức ưu đãi.",
+  "the new model hits showrooms in november.": "Mẫu xe mới sẽ có mặt tại các phòng trưng bày vào tháng Mười Một.",
+  "all products are made exactly to the customer's specifications.": "Tất cả sản phẩm đều được làm chính xác theo các thông số kỹ thuật của khách hàng.",
+  "cable television companies have launched major campaigns to increase their number of subscribers.": "Các công ty truyền hình cáp đã triển khai những chiến dịch lớn để tăng số lượng người đăng ký thuê bao.",
+  "there is a vacancy for a shop assistant on saturdays.": "Có một vị trí nhân viên bán hàng làm vào các ngày thứ Bảy đang cần tuyển.",
+  "the hotel made every effort to accommodate the special requests of its guests.": "Khách sạn đã nỗ lực hết sức để đáp ứng những yêu cầu đặc biệt của khách.",
+  "we will provide financial and administrative support to member companies.": "Chúng tôi sẽ cung cấp hỗ trợ tài chính và hành chính cho các công ty thành viên.",
+  "you and your father don't look very much alike.": "Bạn và cha bạn trông không giống nhau lắm.",
+  "he was the announcer for the mamaroneck tigers baseball team.": "Anh ấy là phát thanh viên của đội bóng chày Mamaroneck Tigers.",
+  "that's the most worrying aspect of the situation.": "Đó là khía cạnh đáng lo ngại nhất của tình hình.",
+  "they had the books audited by a qualified accountant.": "Họ đã nhờ một kế toán viên đủ trình độ kiểm toán sổ sách.",
+  "the board of directors has authorized a share buy-back program for up to 60 million shares of the company.": "Hội đồng quản trị đã phê duyệt chương trình mua lại tối đa 60 triệu cổ phiếu của công ty.",
+  "he looked around and saw a man in a dark lounge suit with a briefcase who had just arrived in a car.": "Anh ấy nhìn quanh và thấy một người đàn ông mặc bộ com lê tối màu, cầm cặp tài liệu, vừa đến bằng ô tô.",
+  "three separate covered carts, pulled by four horses each, came up the drive and stopped in front of the manor.": "Ba chiếc xe ngựa có mui riêng biệt, mỗi chiếc do bốn con ngựa kéo, tiến dọc lối vào và dừng trước dinh thự.",
+  "super8 film cartridges are available from good photographic stores for about £12 which thankfully includes processing.": "Các hộp phim Super8 có bán tại những cửa hàng nhiếp ảnh uy tín với giá khoảng 12 bảng Anh, may là đã bao gồm chi phí tráng phim.",
+  "chris has an evening job as an office cleaner.": "Chris có một công việc buổi tối là nhân viên vệ sinh văn phòng.",
+  "scotland will be cloudy with wintry showers.": "Trời ở Scotland sẽ nhiều mây, kèm các đợt mưa hoặc tuyết rào.",
+  "this software is commonly used by designers across the advertising industry.": "Phần mềm này được các nhà thiết kế trong ngành quảng cáo sử dụng phổ biến.",
+  "because of disruption caused by the snow, many commuters faced long delays.": "Do những gián đoạn vì tuyết, nhiều người đi làm hằng ngày đã phải chịu cảnh chậm trễ kéo dài.",
+  "in short, the government is handing over public works to private contractors.": "Nói ngắn gọn, Chính phủ đang giao các công trình công cộng cho những nhà thầu tư nhân.",
+  "we sell 32 different flavors of ice cream.": "Chúng tôi bán kem với 32 hương vị khác nhau.",
+  "he wrote very neatly in blue ink.": "Anh ấy viết rất ngay ngắn bằng mực xanh.",
+  "there will be a prize for the most innovative design.": "Sẽ có một giải thưởng dành cho thiết kế sáng tạo nhất.",
+  "i called the school to inquire about the application process.": "Tôi gọi cho nhà trường để hỏi về quy trình nộp hồ sơ.",
+  "she has some lovely pieces of jewelry.": "Cô ấy có một số món trang sức rất đẹp.",
+  "our sailing club produces a monthly newsletter.": "Câu lạc bộ thuyền buồm của chúng tôi phát hành một bản tin hằng tháng.",
+  "the negotiations failed to solve outstanding issues.": "Các cuộc đàm phán đã không giải quyết được những vấn đề còn tồn đọng.",
+  "i do about five hours' overtime a week.": "Tôi làm thêm khoảng năm giờ mỗi tuần.",
+  "motor vehicles are prohibited from driving in the town centre.": "Các phương tiện cơ giới bị cấm lưu thông trong trung tâm thị trấn.",
+  "he stopped at a bar for a little refreshment.": "Anh ấy dừng lại ở một quán bar để ăn uống một chút.",
+  "shoppers stroll through the stores.": "Những người mua sắm thong thả đi qua các cửa hàng.",
+  "a bus shuttles constantly between the terminal and the runways.": "Một chiếc xe buýt liên tục chạy đưa đón giữa nhà ga và các đường băng.",
+  "seagulls skimmed low over the waves.": "Những con hải âu bay sượt thấp trên các con sóng.",
+  "flags of all the participating countries are flying outside the stadium.": "Cờ của tất cả các quốc gia tham dự đang tung bay bên ngoài sân vận động.",
+  "the company realized it was spending too much on stationery.": "Công ty nhận ra rằng mình đang chi quá nhiều cho văn phòng phẩm.",
+  "2.3 million people subscribe to this online music service.": "Có 2,3 triệu người đăng ký sử dụng dịch vụ âm nhạc trực tuyến này.",
+  "a senior manager was assigned to supervise the marketing team's new project.": "Một quản lý cấp cao được giao giám sát dự án mới của nhóm tiếp thị.",
+  "passengers can find several cafes and gift shops inside the terminal.": "Hành khách có thể tìm thấy một số quán cà phê và cửa hàng quà tặng bên trong nhà ga.",
+  "an alternative venue for the concert is being sought.": "Người ta đang tìm một địa điểm thay thế cho buổi hòa nhạc.",
+  "she works as a waitress.": "Cô ấy làm nhân viên phục vụ bàn.",
+  "on weekdays i'm usually in bed by ten o'clock.": "Vào các ngày trong tuần, tôi thường đi ngủ trước mười giờ.",
+  "my accountant takes care of my taxes.": "Kế toán của tôi phụ trách các vấn đề thuế cho tôi.",
+  "many applicants simply don't meet hiring requirements.": "Nhiều ứng viên đơn giản là không đáp ứng được các yêu cầu tuyển dụng.",
+  "there are around 20 parking attendants employed in bolton who hand out 28,000 tickets a year.": "Có khoảng 20 nhân viên trông coi bãi đỗ xe làm việc tại Bolton, mỗi năm họ lập 28.000 phiếu phạt.",
+  "enclosed is a brochure that highlights the benefits that you can receive as a corporate donor.": "Kèm theo đây là một tờ giới thiệu nêu bật những quyền lợi mà bạn có thể nhận được khi trở thành nhà tài trợ doanh nghiệp.",
+  "employees have four different salads to choose from for lunch in the company cafeteria.": "Nhân viên có thể chọn bốn loại salad khác nhau cho bữa trưa tại nhà ăn của công ty.",
+  "take your purchases to the clerk, and he will wrap them for you.": "Hãy mang những món đồ bạn mua đến chỗ nhân viên bán hàng, anh ấy sẽ gói chúng cho bạn.",
+  "use a soft cloth to clean the screen of your laptop.": "Hãy dùng một miếng vải mềm để lau màn hình máy tính xách tay.",
+  "i took the elevator to her office on the fourteenth floor.": "Tôi đi thang máy lên văn phòng của cô ấy ở tầng mười bốn.",
+  "the park that encloses the monument has recently been enlarged.": "Công viên bao quanh đài tưởng niệm gần đây đã được mở rộng.",
+  "the airline's decision to cut air fares is likely to unsettle the market.": "Quyết định giảm giá vé máy bay của hãng hàng không có khả năng gây xáo trộn thị trường.",
+  "please fax me a copy of your passport.": "Vui lòng gửi fax cho tôi một bản sao hộ chiếu của bạn.",
+  "readers are left to infer the author's true intentions from the subtle details in the text.": "Người đọc phải tự suy ra ý định thực sự của tác giả từ những chi tiết tinh tế trong văn bản.",
+  "the timber merchants sent an invoice for £250.": "Các thương nhân kinh doanh gỗ đã gửi một hóa đơn trị giá 250 bảng Anh.",
+  "we lease all our computer equipment.": "Chúng tôi thuê toàn bộ thiết bị máy tính của mình.",
+  "in the hotel lobby you'll find an inviting sitting area next to reception.": "Trong sảnh khách sạn, bạn sẽ thấy một khu vực ngồi dễ chịu bên cạnh quầy lễ tân.",
+  "they like you to check your luggage in an hour before the flight.": "Họ muốn bạn làm thủ tục ký gửi hành lý trước chuyến bay một giờ.",
+  "she circulated a memo to the staff.": "Cô ấy gửi một bản ghi nhớ đến toàn thể nhân viên.",
+  "we should be there by noon.": "Chúng ta sẽ đến đó trước hoặc vào giữa trưa.",
+  "make sure you are given a receipt for everything you buy.": "Hãy bảo đảm bạn được cấp hóa đơn cho mọi thứ mình mua.",
+  "she was buoyed by the warm reception her audience gave her.": "Cô ấy được khích lệ bởi sự đón nhận nồng nhiệt của khán giả.",
+  "property rental is quite expensive here.": "Giá thuê bất động sản ở đây khá đắt đỏ.",
+  "i attended practically every lecture and seminar when i was a student.": "Khi còn là sinh viên, tôi tham dự gần như mọi buổi giảng và hội thảo chuyên đề.",
+  "i sincerely believe that this is the right decision.": "Tôi chân thành tin rằng đây là quyết định đúng đắn.",
+  "i have a meeting with my supervisor about my research topic.": "Tôi có một cuộc gặp với người hướng dẫn để trao đổi về đề tài nghiên cứu của mình.",
+  "he became a lab technician for technicolor and worked his way up.": "Anh ấy bắt đầu làm kỹ thuật viên phòng thí nghiệm cho Technicolor rồi dần thăng tiến.",
+  "the waiter politely recommended the daily specials to the guests at our table.": "Người phục vụ lịch sự giới thiệu những món đặc biệt trong ngày cho các vị khách tại bàn chúng tôi.",
+  "the laptop can be repaired for free if it's still under warranty.": "Máy tính xách tay có thể được sửa miễn phí nếu vẫn còn trong thời hạn bảo hành.",
+  "are all of the kitchen appliances included in the price of the house?": "Giá bán căn nhà đã bao gồm tất cả các thiết bị nhà bếp chưa?",
+  "this second annual conference will allow attendees to mix business with pleasure.": "Hội nghị thường niên lần thứ hai này sẽ cho phép người tham dự kết hợp công việc với hoạt động giải trí.",
+  "the latest sales figures provide valuable clues about emerging consumer preferences.": "Các số liệu bán hàng mới nhất cung cấp những manh mối quý giá về các thị hiếu tiêu dùng mới nổi.",
+  "the newer cameras have a flatter, more compact design.": "Những chiếc máy ảnh đời mới có thiết kế phẳng hơn và nhỏ gọn hơn.",
+  "he has no comprehension of the size of the problem.": "Anh ấy hoàn toàn không hiểu được quy mô của vấn đề.",
+  "recent evidence has contradicted established theories on this subject.": "Những bằng chứng gần đây đã bác bỏ các lý thuyết được thừa nhận từ trước về chủ đề này.",
+  "the house is in a convenient location for travelling to london.": "Ngôi nhà nằm ở vị trí thuận tiện cho việc đi đến London.",
+  "this week shoppers can use discount coupons to get money off gasoline.": "Tuần này, người mua sắm có thể dùng phiếu giảm giá để được bớt tiền mua xăng.",
+  "they've just set off on a round-the-world cruise.": "Họ vừa khởi hành một chuyến du ngoạn vòng quanh thế giới bằng tàu biển.",
+  "the dentist scaled and polished my teeth last week.": "Nha sĩ đã lấy cao răng và đánh bóng răng cho tôi vào tuần trước.",
+  "we would like to remind all our guests to leave their keys at reception before they depart.": "Chúng tôi xin nhắc tất cả khách lưu trú gửi lại chìa khóa tại quầy lễ tân trước khi rời đi.",
+  "he once dined with the president of france.": "Anh ấy từng dùng bữa với tổng thống Pháp.",
+  "the map and explanatory notes attached to the entry form were very well done.": "Bản đồ và các ghi chú giải thích đính kèm phiếu đăng ký được thực hiện rất tốt.",
+  "we were asked to show identification at the airport check-in.": "Chúng tôi được yêu cầu xuất trình giấy tờ tùy thân tại quầy làm thủ tục sân bay.",
+  "the value of data depends on our skill in drawing inferences from it.": "Giá trị của dữ liệu phụ thuộc vào khả năng rút ra suy luận từ dữ liệu đó của chúng ta.",
+  "she works as a ski instructor every winter.": "Cô ấy làm huấn luyện viên trượt tuyết vào mỗi mùa đông.",
+  "the store manager conducts an inventory of all merchandise at the end of each month.": "Quản lý cửa hàng tiến hành kiểm kê toàn bộ hàng hóa vào cuối mỗi tháng.",
+  "these tokens can be exchanged for merchandise in any of our stores.": "Những phiếu này có thể được đổi lấy hàng hóa tại bất kỳ cửa hàng nào của chúng tôi.",
+  "her occupation is listed as 'homemaker'.": "Nghề nghiệp của cô ấy được ghi là nội trợ.",
+  "they decided to postpone their holiday until next year.": "Họ quyết định hoãn kỳ nghỉ sang năm sau.",
+  "it would be helpful if you were to precede the report with an introduction.": "Sẽ hữu ích nếu bạn đặt một phần giới thiệu trước nội dung báo cáo.",
+  "when you get here, the receptionist will direct you to my office.": "Khi bạn đến đây, nhân viên lễ tân sẽ chỉ đường đến văn phòng của tôi.",
+  "the expensive renovation is being financed through private investment.": "Dự án cải tạo tốn kém này đang được tài trợ bằng vốn đầu tư tư nhân.",
+  "the agency sent a replacement for the secretary who resigned.": "Công ty cung ứng nhân sự đã cử một người đến thay thế vị thư ký đã nghỉ việc.",
+  "i rescheduled my doctor's appointment for later in the week.": "Tôi đã đổi lịch hẹn với bác sĩ sang một thời điểm muộn hơn trong tuần.",
+  "my dress got all crushed in my suitcase.": "Chiếc váy của tôi bị nhăn nhúm trong va li.",
+  "the teacher underlined the importance of attention to detail.": "Giáo viên đã nhấn mạnh tầm quan trọng của việc chú ý đến chi tiết.",
+  "tickets are selling well for the group's upcoming concert tour.": "Vé cho chuyến lưu diễn hòa nhạc sắp tới của nhóm đang bán rất chạy.",
+  "they have not yet upgraded to fully digital technology.": "Họ vẫn chưa nâng cấp sang công nghệ kỹ thuật số hoàn toàn.",
+  "my way of thinking might be different from yours, but it's equally valid.": "Cách suy nghĩ của tôi có thể khác bạn, nhưng cũng có giá trị và hợp lý như vậy.",
+  "would you like an aisle seat or would you prefer to be by the window?": "Bạn muốn ngồi cạnh lối đi hay cạnh cửa sổ?",
+  "the architect designed the new office building with large windows to let in natural light.": "Kiến trúc sư thiết kế tòa nhà văn phòng mới với những cửa sổ lớn để đón ánh sáng tự nhiên.",
+  "no one is allowed on the plane unless their baggage has been thoroughly checked.": "Không ai được phép lên máy bay nếu hành lý của họ chưa được kiểm tra kỹ lưỡng.",
+  "it was the organization's annual black-tie awards banquet at a fancy new york city hotel.": "Đó là buổi tiệc trao giải thường niên của tổ chức, yêu cầu trang phục dạ tiệc trang trọng, tại một khách sạn sang trọng ở thành phố New York.",
+  "the agency regulates and controls the sale of all beverages exceeding 16% alcohol.": "Cơ quan này quản lý và kiểm soát việc bán tất cả đồ uống có nồng độ cồn trên 16%.",
+  "the company publishes a weekly bulletin for its employees.": "Công ty phát hành một bản tin hằng tuần cho nhân viên.",
+  "an old calendar for 2012 was still hanging on the wall of her office.": "Một tờ lịch cũ của năm 2012 vẫn còn treo trên tường văn phòng của cô ấy.",
+  "the preparatory certificate is the minimum qualification required to teach english in most language schools.": "Chứng chỉ dự bị là trình độ tối thiểu cần có để dạy tiếng Anh tại phần lớn các trường ngoại ngữ.",
+  "the hall, closets, laundry room, bathroom, and den all had their own muted colored doors.": "Hành lang, các tủ âm tường, phòng giặt, phòng tắm và phòng sinh hoạt riêng đều có cửa với những gam màu dịu của riêng mình.",
+  "convenience and comfort are both major factors in consumer choice.": "Sự tiện lợi và thoải mái đều là những yếu tố quan trọng trong lựa chọn của người tiêu dùng.",
+  "the location of the office copier needs careful thought.": "Vị trí đặt máy photocopy trong văn phòng cần được cân nhắc kỹ.",
+  "flights should be confirmed 48 hours before departure.": "Các chuyến bay cần được xác nhận trước giờ khởi hành 48 tiếng.",
+  "can i dial this number direct or do i have to go through the switchboard?": "Tôi có thể quay trực tiếp số này hay phải gọi qua tổng đài?",
+  "the task is built so that one distractor (or incorrect alternative) shows the same object as the correct picture but with a different attribute.": "Bài tập được thiết kế sao cho một phương án gây nhiễu, tức một đáp án sai, thể hiện cùng vật thể như trong hình đúng nhưng có một thuộc tính khác.",
+  "the museum has received a $5 million donation from the bradley foundation.": "Bảo tàng đã nhận được khoản quyên góp 5 triệu đô la từ Quỹ Bradley.",
+  "he rummaged through his desk drawer trying to find a pen.": "Anh ấy lục tung ngăn kéo bàn làm việc để tìm một cây bút.",
+  "full-time staff members are eligible to apply for the professional development grant.": "Nhân viên toàn thời gian đủ điều kiện nộp đơn xin khoản hỗ trợ phát triển chuyên môn.",
+  "the contract between the two companies will expire at the end of the year.": "Hợp đồng giữa hai công ty sẽ hết hạn vào cuối năm.",
+  "the increase of interest in health and fitness means that most hotels now have gyms and pools.": "Sự quan tâm ngày càng tăng đối với sức khỏe và thể lực khiến phần lớn khách sạn hiện nay đều có phòng tập và hồ bơi.",
+  "the photograph showed a lonely stretch of arizona highway.": "Bức ảnh cho thấy một đoạn đường cao tốc vắng vẻ ở Arizona.",
+  "the children are always hungry when they get home from school.": "Bọn trẻ lúc nào cũng đói khi đi học về.",
+  "we apologize for any inconvenience caused by the late arrival of the train.": "Chúng tôi xin lỗi về mọi sự bất tiện do việc tàu đến trễ gây ra.",
+  "poor indoor air quality can result in increased risk of asthma and allergies.": "Chất lượng không khí trong nhà kém có thể làm tăng nguy cơ mắc hen suyễn và dị ứng.",
+  "our skin cream contains only natural ingredients.": "Kem dưỡng da của chúng tôi chỉ chứa các thành phần tự nhiên.",
+  "the teacher walked around inspecting their work.": "Giáo viên đi quanh lớp để kiểm tra bài làm của học sinh.",
+  "following an on-site inspection, the surveyor prepared a written report on the property.": "Sau khi kiểm tra thực địa, chuyên viên khảo sát đã lập một báo cáo bằng văn bản về bất động sản.",
+  "he drew up a detailed itinerary.": "Anh ấy lập một lịch trình chi tiết.",
+  "if you smell gas fumes or burning, take the car to your mechanic.": "Nếu bạn ngửi thấy mùi hơi xăng hoặc mùi khét, hãy đưa xe đến chỗ thợ sửa xe.",
+  "there are local companies ripe for merger or acquisition.": "Có những công ty địa phương đang ở thời điểm thích hợp để sáp nhập hoặc được mua lại.",
+  "former nobel peace prize recipients include jimmy carter and barack obama.": "Những người từng nhận Giải Nobel Hòa bình bao gồm Jimmy Carter và Barack Obama.",
+  "metal, paper and glass can be recycled.": "Kim loại, giấy và thủy tinh đều có thể được tái chế.",
+  "the manager met with the client to discuss plans to renew the annual service contract.": "Người quản lý đã gặp khách hàng để thảo luận kế hoạch gia hạn hợp đồng dịch vụ hằng năm.",
+  "you may need to renovate in stages, doing the most essential work first.": "Bạn có thể cần cải tạo theo từng giai đoạn, thực hiện những việc thiết yếu nhất trước.",
+  "if i could rewrite the script i would change one thing.": "Nếu có thể viết lại kịch bản, tôi sẽ thay đổi một điều.",
+  "it was johansson who scored the all-important goal shortly before half-time.": "Chính Johansson là người ghi bàn thắng vô cùng quan trọng ngay trước giờ nghỉ giữa hai hiệp.",
+  "no date has yet been set for the submission of applications.": "Hiện vẫn chưa ấn định ngày nộp hồ sơ.",
+  "these plants need a sunny spot with good drainage.": "Những cây này cần một vị trí nhiều nắng và thoát nước tốt.",
+  "he was wearing a chunky navy sweater.": "Anh ấy đang mặc một chiếc áo len dày màu xanh hải quân.",
+  "tenants are complaining that vital repairs are not being done.": "Những người thuê nhà đang phàn nàn rằng các hạng mục sửa chữa thiết yếu không được thực hiện.",
+  "many people have unreal expectations of what marriage will be like.": "Nhiều người có những kỳ vọng thiếu thực tế về cuộc sống hôn nhân.",
+  "the logistics team transferred the newly arrived inventory directly to the main warehouse.": "Nhóm hậu cần đã chuyển lượng hàng tồn kho vừa nhập về thẳng đến kho chính.",
+  "management is implementing new initiatives to promote collaboration and well-being in the workplace.": "Ban quản lý đang triển khai những sáng kiến mới nhằm thúc đẩy sự hợp tác và sức khỏe tinh thần, thể chất tại nơi làm việc.",
+  "reading before bed is a good habit.": "Đọc sách trước khi đi ngủ là một thói quen tốt.",
+  "i practice every day to improve my english.": "Tôi luyện tập mỗi ngày để cải thiện tiếng Anh của mình.",
+  "i feel more confident when i speak slowly.": "Tôi cảm thấy tự tin hơn khi nói chậm.",
+  "please remind me to call anna.": "Làm ơn nhắc tôi gọi cho Anna.",
+  "learning a new language is a fun challenge.": "Học một ngôn ngữ mới là một thử thách thú vị.",
+  "i commute to work by bus.": "Tôi đi làm bằng xe buýt.",
+  "i have a dentist appointment on monday.": "Tôi có một cuộc hẹn với nha sĩ vào thứ Hai.",
+  "i prepare lunch before work.": "Tôi chuẩn bị bữa trưa trước khi đi làm.",
+  "can i borrow your pen?": "Tôi có thể mượn bút của bạn không?",
+  "we can afford to buy a new bike.": "Chúng tôi có đủ khả năng chi trả để mua một chiếc xe đạp mới.",
+  "i suggest taking the earlier train.": "Tôi đề xuất đi chuyến tàu sớm hơn.",
+  "could you explain this rule to me?": "Bạn có thể giải thích quy tắc này cho tôi không?",
+  "i agree with your plan.": "Tôi đồng ý với kế hoạch của bạn.",
+  "i want to apologize for being late.": "Tôi muốn xin lỗi vì đã đến muộn.",
+  "let's invite mai to dinner.": "Chúng ta hãy mời Mai đến ăn tối.",
+  "the deadline for this project is friday.": "Hạn chót cho dự án này là thứ Sáu.",
+  "i need to focus on this task.": "Tôi cần tập trung vào nhiệm vụ này.",
+  "i review my notes after class.": "Tôi ôn lại ghi chép của mình sau giờ học.",
+  "you have made a lot of progress.": "Bạn đã tiến bộ rất nhiều.",
+  "small steps can help you achieve your goals.": "Những bước đi nhỏ có thể giúp bạn đạt được mục tiêu."
+});
     const cloudValues = new Map();
     let library = loadLibrary();
     let vocabulary = libraryWords(library);
@@ -593,12 +917,34 @@
       return value.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
     }
 
+    function exampleKey(value) {
+      return wordKey(value.replace(/[\[\]]/g, '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"'));
+    }
+
+    function exampleVietnamese(entry) {
+      const supplied = typeof entry.exampleVi === 'string' ? entry.exampleVi.trim() : '';
+      if (supplied) return supplied;
+      const key = exampleKey(typeof entry.example === 'string' ? entry.example : '');
+      return Object.hasOwn(exampleTranslations, key) ? exampleTranslations[key] : '';
+    }
+
+    function withExampleTranslation(entry) {
+      const exampleVi = exampleVietnamese(entry);
+      return exampleVi ? { ...entry, exampleVi } : entry;
+    }
+
+    function libraryForBackup() {
+      const saved = JSON.parse(loadValue(libraryKey) || '{"decks":[],"entries":[]}');
+      return { ...saved, entries: saved.entries.map(withExampleTranslation) };
+    }
+
     function availableDecks(state) {
       return state.sampleRemoved ? state.decks : [sampleDeck, ...state.decks];
     }
 
     function libraryWords(state) {
-      return state.sampleRemoved ? [...state.entries] : [...sampleVocabulary, ...state.entries];
+      const entries = state.sampleRemoved ? state.entries : [...sampleVocabulary, ...state.entries];
+      return entries.map(withExampleTranslation);
     }
 
     function deckWords() {
@@ -653,17 +999,18 @@
       const accepted = [];
       const results = [];
       for (const { cells, rowNumber } of rows) {
-        const [word = '', meaning = '', example = '', ipa = ''] = cells.map((cell) => cell.trim());
-        const entry = { word: word.replace(/\s+/g, ' '), meaning, example, ipa };
+        const [word = '', meaning = '', example = '', ipa = '', exampleVi = ''] = cells.map((cell) => cell.trim());
+        const entry = { word: word.replace(/\s+/g, ' '), meaning, example, ipa, exampleVi };
         const key = wordKey(word);
         let problem = '';
-        if (cells.length < 2 || cells.length > 4) problem = 'Cần 2 đến 4 cột';
+        if (cells.length < 2 || cells.length > 5) problem = 'Cần 2 đến 5 cột';
         else if (!word || !meaning) problem = 'Thiếu từ tiếng Anh hoặc nghĩa';
-        else if (word.length > 100 || meaning.length > 180 || example.length > 320 || ipa.length > 100) problem = 'Nội dung quá dài';
+        else if (word.length > 100 || meaning.length > 180 || example.length > 320 || ipa.length > 100 || exampleVi.length > 640) problem = 'Nội dung quá dài';
+        else if (exampleVi && !example) problem = 'Cần câu ví dụ tiếng Anh để lưu bản dịch cả câu';
         else if (seen.has(key)) problem = 'Từ đã có trong kho hoặc trùng trong danh sách';
         if (!problem) {
           seen.add(key);
-          accepted.push(entry);
+          accepted.push(withExampleTranslation(entry));
         }
         results.push({ entry, rowNumber, problem });
       }
@@ -685,7 +1032,7 @@
         const item = document.createElement('li');
         const prefix = 'Dòng ' + rowNumber + ' · ';
         item.textContent = problem ? prefix + (entry.word ? entry.word + ' · ' : '') + problem :
-          prefix + entry.word + ' — ' + entry.meaning + (entry.ipa ? ' · ' + entry.ipa : '') + (entry.example ? ' · ' + entry.example : '');
+          prefix + entry.word + ' — ' + entry.meaning + (entry.ipa ? ' · ' + entry.ipa : '') + (entry.example ? ' · ' + entry.example : '') + (exampleVietnamese(entry) ? ' · Dịch câu: ' + exampleVietnamese(entry) : '');
         return item;
       }));
       preview.hidden = results.length === 0;
@@ -753,7 +1100,7 @@
           return;
         }
       } else {
-        const cells = ['new-word', 'new-meaning', 'new-example', 'new-ipa'].map((id) => byId(id).value);
+        const cells = ['new-word', 'new-meaning', 'new-example', 'new-ipa', 'new-example-vi'].map((id) => byId(id).value);
         const result = collectEntries([{ cells, rowNumber: 1 }], allWords);
         entries = result.accepted;
         if (!entries.length) status.textContent = result.results[0].problem + '.';
@@ -1344,6 +1691,8 @@
       const term = byId('term');
       term.hidden = listening;
       term.textContent = cloze ? buildCloze(entry) : listening ? '' : entry[round?.promptKey || (phase === 'write' ? 'meaning' : 'word')];
+      byId('example-translation').hidden = !cloze;
+      byId('example-vi').textContent = cloze ? exampleVietnamese(entry) || 'Câu ví dụ này chưa có bản dịch tiếng Việt.' : '';
       term.lang = round?.promptLang || (phase === 'write' ? 'vi' : 'en');
       const termIpa = byId('term-ipa');
       termIpa.textContent = !listening && !cloze && term.lang === 'en' ? entry.ipa || '' : '';
@@ -1368,7 +1717,7 @@
       const omitted = lessonWordCount - knownWords.size - clozeWords.length;
       byId('cloze-help').hidden = !cloze;
       byId('cloze-help').textContent = cloze ? 'Gõ từ phù hợp vào chỗ trống. Enter để kiểm tra.' + (omitted > 0 ? ' Bỏ qua ' + omitted + ' từ chưa có câu ví dụ chứa đúng từ cần điền.' : '') : '';
-      answer.setAttribute('aria-describedby', learning ? 'term model-meaning' : listening ? 'audio-status' : 'term');
+      answer.setAttribute('aria-describedby', learning ? 'term model-meaning' : listening ? 'audio-status' : cloze ? 'term example-vi' : 'term');
       form.reset();
       answer.setCustomValidity('');
       feedback.hidden = true;
@@ -2011,7 +2360,7 @@
     function exportStudyBackup() {
       const payload = {
         version: 1,
-        library: JSON.parse(loadValue(libraryKey) || '{"decks":[],"entries":[]}'),
+        library: libraryForBackup(),
         progress: JSON.parse(loadValue(progressKey) || '{}')
       };
       const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
@@ -2032,7 +2381,7 @@
     function snapshot() {
       return {
         version: 1,
-        library: JSON.parse(loadValue(libraryKey) || '{"decks":[],"entries":[]}'),
+        library: libraryForBackup(),
         progress: JSON.parse(loadValue(progressKey) || '{}')
       };
     }
