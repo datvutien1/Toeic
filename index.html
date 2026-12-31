@@ -74,6 +74,9 @@
     .settings legend { padding: 0 4px; font-weight: 650; }
     .settings label { display: flex; gap: 7px; align-items: center; margin: 4px 0; font-weight: 400; }
     .settings input { width: auto; accent-color: var(--accent); }
+    .settings-menu { max-width: calc(100vw - 28px); }
+    .settings .effects-volume { display: block; margin-top: 9px; }
+    .settings input[type="range"] { display: block; width: 200px; max-width: 100%; margin-top: 7px; }
     .muted { color: var(--muted); }
     .small { font-size: .86rem; }
     main { padding-block: 34px; }
@@ -231,6 +234,13 @@
             <legend>Giao diện</legend>
             <label><input type="radio" name="theme" value="light" checked> Nền sáng</label>
             <label><input type="radio" name="theme" value="dark"> Nền tối</label>
+          </fieldset>
+          <fieldset>
+            <legend>Âm thanh hiệu ứng</legend>
+            <label><input type="checkbox" id="effects-enabled" checked> Bật hiệu ứng</label>
+            <label class="effects-volume" for="effects-volume">Âm lượng <output id="effects-volume-value">30%</output>
+              <input type="range" id="effects-volume" min="0" max="100" step="5" value="30">
+            </label>
           </fieldset>
           <button class="btn" type="button" id="open-sync" aria-haspopup="dialog" aria-controls="cloud-panel">Đồng bộ</button>
         </div>
@@ -407,6 +417,7 @@
     <p class="term" id="mastery-word" lang="en"></p>
     <p id="mastery-meaning" class="muted"></p>
     <p id="mastery-detail">Bạn đã ôn thành công từ này 3 lần ở LV6 (Nhớ sâu). Bạn có muốn tiếp tục ôn theo lịch 8 ngày không?</p>
+    <p class="small muted">← / → để chọn · Enter để xác nhận</p>
     <div class="actions">
       <button class="btn primary" type="button" id="mastery-regular" autofocus>Có · Ôn sau 8 ngày</button>
       <button class="btn" type="button" id="mastery-monthly">Không cần · Ôn mỗi tháng</button>
@@ -457,6 +468,7 @@
   </dialog>
 
 
+  <script src="./effects.js?v=1"></script>
   <script>
     const sampleDeck = { id: 'sample', name: 'Bộ từ mẫu' };
     const sampleVocabulary = [
@@ -490,6 +502,7 @@
     const progressKey = 'so-tu-spaced-repetition-v1';
     const libraryKey = 'so-tu-word-library-v1';
     const themeKey = 'so-tu-theme-v1';
+    const effectsKey = 'so-tu-effects-v1';
     const stages = ['learn', 'read', 'listen', 'write', 'cloze'];
     const choiceKeys = ['W', 'E', 'S', 'D'];
     const readingRounds = [
@@ -1327,6 +1340,18 @@
       masteryDeferred.add(masteryWord);
       masteryWord = null;
     });
+    masteryDialog.addEventListener('keydown', (event) => {
+      if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey || !['ArrowLeft', 'ArrowRight', 'Enter'].includes(event.key)) return;
+      const options = [...masteryDialog.querySelectorAll('button')].filter(b => !b.hidden && !b.disabled);
+      if (!options.length) return;
+      event.preventDefault();
+      if (event.key === 'Enter') {
+        if (!event.repeat) (options.includes(document.activeElement) ? document.activeElement : options[0]).click();
+      } else {
+        const current = options.indexOf(document.activeElement), delta = event.key === 'ArrowRight' ? 1 : -1;
+        options[current < 0 ? 0 : (current + delta + options.length) % options.length].focus();
+      }
+    });
 
     function renderSummaryRemaining() {
       const { fresh, due } = todayQueue();
@@ -1774,6 +1799,7 @@
     function checkChoice(entry, option, selected) {
       if (answered || selected.disabled) return;
       const correct = option === entry;
+      window.studySfx?.play(correct ? 'correct' : 'wrong');
       if (correct) {
         if (!practicing) readScore++;
       } else {
@@ -1984,10 +2010,12 @@
         answer.setCustomValidity('Hãy gõ một từ tiếng Anh.');
         answer.reportValidity();
       } else if (guess === wordKey(entry.word)) {
+        window.studySfx?.play('correct');
         if (phase === 'cloze') finishCloze(!clozeAssisted);
         else if (phase === 'write' && !practicing) checkWriting(entry);
         else finishWriting(reviewing || !newWordAnswerShown);
       } else {
+        window.studySfx?.play('wrong');
         if (phase === 'cloze') {
           clozeAssisted = true;
           typingErrors++;
@@ -2040,6 +2068,10 @@
     });
 
     answer.addEventListener('input', () => answer.setCustomValidity(''));
+    answer.addEventListener('input', (event) => {
+      if (!form.hidden && !answer.disabled && !answered && !lesson.hidden && !document.querySelector('main').inert &&
+          !document.querySelector('dialog[open]') && !event.isComposing && event.inputType === 'insertText' && event.data) window.studySfx?.play('key');
+    });
     hintButton.addEventListener('click', () => {
       if ((phase !== 'write' && phase !== 'cloze') || form.hidden || hintButton.disabled) return;
       const entry = words[index];
@@ -2342,6 +2374,21 @@
 
     try { speaker?.getVoices(); } catch {}
     applyTheme(loadValue(themeKey) === 'dark' ? 'dark' : 'light');
+    let effectsPrefs = {enabled:true,volume:.3};
+    try {
+      const saved = JSON.parse(loadValue(effectsKey) || 'null');
+      if (saved && typeof saved.enabled === 'boolean' && Number.isFinite(saved.volume)) effectsPrefs = {enabled:saved.enabled,volume:Math.max(0,Math.min(1,saved.volume))};
+    } catch {}
+    function updateEffectsPrefs(save = false) {
+      byId('effects-enabled').checked = effectsPrefs.enabled;
+      byId('effects-volume').value = Math.round(effectsPrefs.volume * 100);
+      byId('effects-volume-value').textContent = Math.round(effectsPrefs.volume * 100) + '%';
+      window.studySfx?.configure(effectsPrefs);
+      if (save) saveValue(effectsKey,JSON.stringify(effectsPrefs));
+    }
+    updateEffectsPrefs();
+    byId('effects-enabled').addEventListener('change', (event) => {effectsPrefs.enabled=event.target.checked;updateEffectsPrefs(true);});
+    byId('effects-volume').addEventListener('input', (event) => {effectsPrefs.volume=Number(event.target.value)/100;updateEffectsPrefs(true);});
     const syncDialog = byId('cloud-panel');
     byId('open-sync').addEventListener('click', () => {
       settings.open = false;
@@ -2351,6 +2398,7 @@
     syncDialog.addEventListener('close', () => settings.querySelector('summary').focus());
 
     settings.addEventListener('change', (event) => {
+      if (!event.target.matches('input[name="theme"]')) return;
       applyTheme(event.target.value);
       saveValue(themeKey, event.target.value);
     });
