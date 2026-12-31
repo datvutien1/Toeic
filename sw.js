@@ -1,9 +1,9 @@
 const CACHE_PREFIX = 'so-tu-shell-';
-const CACHE = CACHE_PREFIX + 'study-sounds-mastery-keys-v1';
+const CACHE = CACHE_PREFIX + 'soft-typewriter-keys-v2';
 const root = new URL(self.registration.scope);
 const page = new URL('index.html', root).href;
 const script = new URL('sync.js?v=offline-1', root).href;
-const effects = new URL('effects.js?v=1', root).href;
+const effects = new URL('effects.js?v=2', root).href;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll([
